@@ -11,7 +11,7 @@ fn migrates_fresh_db_and_reopens() {
     }
     let s = Store::open(&state).unwrap();
     assert_eq!(s.schema_version().unwrap(), SCHEMA_VERSION);
-    assert_eq!(SCHEMA_VERSION, 2);
+    assert_eq!(SCHEMA_VERSION, 3);
 }
 
 #[cfg(unix)]

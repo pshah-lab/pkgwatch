@@ -198,6 +198,10 @@ pub struct DeferredItem {
     pub package: Untrusted<String>,
     pub version: Untrusted<String>,
     pub step: LadderStep,
+    /// For `GatesNotMet`: the release the cooldown/provenance gate was evaluated for (additive;
+    /// absent otherwise).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gate_subject: Option<TargetDoc>,
 }
 
 /// Tier 0: never remediated automatically. The CLI attaches the incident checklist.
@@ -288,7 +292,8 @@ impl PlanDoc {
 
 // ───────────────────────── builder ─────────────────────────
 
-/// Everything the planner needs from outside (store, filesystem lookups). No network.
+/// Everything the planner needs from outside (store, filesystem lookups). No network: registry
+/// metadata (D13) is fetched by the caller beforehand and served from its cache.
 pub trait PlanContext {
     /// Static `PATH` lookup of a manager program.
     fn resolve_program(&self, name: &str) -> Option<PathBuf>;
@@ -306,8 +311,15 @@ pub trait PlanContext {
         parent: &str,
         child: &str,
     ) -> Option<String>;
-    /// Newer releases of `parent` with their child ranges (registry metadata; empty if unknown).
-    fn parent_releases(&self, eco: Ecosystem, parent: &str, child: &str) -> Vec<ParentRelease>;
+    /// Newer releases of `parent` (installed at `parent_version`) with their child ranges
+    /// (registry metadata; empty if unknown).
+    fn parent_releases(
+        &self,
+        eco: Ecosystem,
+        parent: &str,
+        parent_version: &str,
+        child: &str,
+    ) -> Vec<ParentRelease>;
     /// Registry publish time (cached), if known.
     fn published_at(&self, eco: Ecosystem, normalized: &str, version: &str) -> Option<Timestamp>;
     fn provenance(&self, eco: Ecosystem, normalized: &str, version: &str) -> ProvenanceVerdict;
@@ -442,13 +454,17 @@ pub fn build_plan(
             package: g.key.name.clone(),
             version: g.key.version.clone(),
             step: LadderStep::Deferred { why },
+            gate_subject: None,
         };
         if malware_envs.contains(g.env) {
             deferred.push(defer(DeferReason::EnvironmentHasMalware));
             continue;
         }
-        if let Err(why) = plan_group(g, envs, ctx, now, &mut accs) {
-            deferred.push(defer(why));
+        let mut gate_subject = None;
+        if let Err(why) = plan_group(g, envs, ctx, now, &mut accs, &mut gate_subject) {
+            let mut d = defer(why);
+            d.gate_subject = gate_subject;
+            deferred.push(d);
         }
     }
     let mut actions = Vec::new();
@@ -462,6 +478,7 @@ pub fn build_plan(
                 package: Untrusted::new(it.1.package),
                 version: Untrusted::new(it.1.version),
                 step: LadderStep::Deferred { why: why.clone() },
+                gate_subject: None,
             })),
         }
     }
@@ -588,6 +605,7 @@ fn plan_group(
     ctx: &dyn PlanContext,
     now: Timestamp,
     accs: &mut Vec<EnvAcc>,
+    gate_subject_out: &mut Option<TargetDoc>,
 ) -> Result<(), DeferReason> {
     let env = envs.iter().find(|e| &e.id == g.env).ok_or_else(|| {
         DeferReason::UnsupportedEnvironment {
@@ -721,7 +739,7 @@ fn plan_group(
         parent_releases: parent
             .as_ref()
             .filter(|p| p.is_direct)
-            .map(|p| ctx.parent_releases(eco, &p.name, name))
+            .map(|p| ctx.parent_releases(eco, &p.name, &p.version, name))
             .unwrap_or_default(),
         parent,
         overrides: OverrideSupport {
@@ -761,6 +779,12 @@ fn plan_group(
         now,
     );
     if !gate.permits_update() {
+        *gate_subject_out = Some(TargetDoc {
+            ecosystem: eco,
+            name: gate_name,
+            from_version: None,
+            to_version: gate_version,
+        });
         return Err(DeferReason::GatesNotMet { decision: gate });
     }
 

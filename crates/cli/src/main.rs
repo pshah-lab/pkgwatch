@@ -79,6 +79,13 @@ pub struct PlanArgs {
     /// Plan findings at this tier or more urgent (0..2). Tier 0 is always reported as blocked.
     #[arg(long, default_value_t = 2, value_parser = clap::value_parser!(u8).range(0..=2))]
     pub tier: u8,
+    /// Zero network egress: use only cached publish times; provenance is unavailable.
+    #[arg(long)]
+    pub offline: bool,
+    /// Never contact npm/PyPI for release ages, provenance or parent releases (OSV is not used
+    /// by `plan` either). Every cooldown is then unknown, so fixes wait (fail closed).
+    #[arg(long)]
+    pub no_registry: bool,
 }
 
 #[derive(clap::Args, Debug)]

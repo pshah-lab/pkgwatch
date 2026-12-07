@@ -287,6 +287,7 @@ pub fn dashboard(hostile: bool) -> Dashboard {
                 },
             },
         },
+        gate_subject: None,
     };
     let blocked = BlockedItem {
         env_id: proj.id.0.clone(),

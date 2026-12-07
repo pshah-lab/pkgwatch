@@ -16,6 +16,7 @@ pub use rusqlite;
 const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0001_init.sql"),
     include_str!("../migrations/0002_snapshots.sql"),
+    include_str!("../migrations/0003_registry.sql"),
 ];
 /// Schema version this build migrates to.
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
@@ -806,6 +807,211 @@ impl Store {
             .optional()?)
     }
 
+    /// Cached publish time with its fetch time: `(published_at, fetched_at)` in ms.
+    pub fn release_time_row(
+        &self,
+        eco: Ecosystem,
+        normalized: &str,
+        version: &str,
+    ) -> Result<Option<(i64, i64)>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT published_at, fetched_at FROM release_times WHERE ecosystem = ?1 AND normalized = ?2 AND version = ?3",
+                params![eco.osv_name(), normalized, version],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?)
+    }
+
+    /// Record a publish time the registry returned (successful lookups only).
+    pub fn put_release_time(
+        &self,
+        eco: Ecosystem,
+        normalized: &str,
+        version: &str,
+        published_at: i64,
+        fetched_at: i64,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO release_times(ecosystem, normalized, version, published_at, fetched_at) VALUES (?1,?2,?3,?4,?5)",
+            params![eco.osv_name(), normalized, version, published_at, fetched_at],
+        )?;
+        Ok(())
+    }
+
+    /// Cached provenance claim of one release and its fetch time (ms).
+    pub fn provenance_claim(
+        &self,
+        eco: Ecosystem,
+        normalized: &str,
+        version: &str,
+    ) -> Result<Option<(IdentityRow, i64)>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT attested, source_repo, workflow_path, issuer, fetched_at FROM registry_provenance
+                 WHERE ecosystem = ?1 AND normalized = ?2 AND version = ?3",
+                params![eco.osv_name(), normalized, version],
+                |r| {
+                    Ok((
+                        IdentityRow {
+                            attested: r.get::<_, i64>(0)? == 1,
+                            source_repo: r.get(1)?,
+                            workflow_path: r.get(2)?,
+                            issuer: r.get(3)?,
+                        },
+                        r.get(4)?,
+                    ))
+                },
+            )
+            .optional()?)
+    }
+
+    pub fn put_provenance_claim(
+        &self,
+        eco: Ecosystem,
+        normalized: &str,
+        version: &str,
+        id: &IdentityRow,
+        fetched_at: i64,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO registry_provenance(ecosystem, normalized, version, attested, source_repo, workflow_path, issuer, fetched_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
+            params![
+                eco.osv_name(),
+                normalized,
+                version,
+                id.attested as i64,
+                id.source_repo,
+                id.workflow_path,
+                id.issuer,
+                fetched_at
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Stored publisher baseline for a package (STEP0 §2.6).
+    pub fn provenance_baseline(
+        &self,
+        eco: Ecosystem,
+        normalized: &str,
+    ) -> Result<Option<BaselineRow>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT attested, source_repo, workflow_path, issuer, first_version, last_version, first_seen, last_seen
+                 FROM provenance_baselines WHERE ecosystem = ?1 AND normalized = ?2",
+                params![eco.osv_name(), normalized],
+                |r| {
+                    Ok(BaselineRow {
+                        identity: IdentityRow {
+                            attested: r.get::<_, i64>(0)? == 1,
+                            source_repo: r.get(1)?,
+                            workflow_path: r.get(2)?,
+                            issuer: r.get(3)?,
+                        },
+                        first_version: r.get(4)?,
+                        last_version: r.get(5)?,
+                        first_seen: r.get(6)?,
+                        last_seen: r.get(7)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    /// Insert or replace the baseline. The caller decides when a baseline may change (never to
+    /// a weaker identity).
+    pub fn put_provenance_baseline(
+        &self,
+        eco: Ecosystem,
+        normalized: &str,
+        b: &BaselineRow,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO provenance_baselines(ecosystem, normalized, source_repo, workflow_path, issuer, attested,
+                 first_version, last_version, first_seen, last_seen) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
+            params![
+                eco.osv_name(),
+                normalized,
+                b.identity.source_repo,
+                b.identity.workflow_path,
+                b.identity.issuer,
+                b.identity.attested as i64,
+                b.first_version,
+                b.last_version,
+                b.first_seen,
+                b.last_seen
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Cached parent candidates: `(releases_json, fetched_at)`.
+    pub fn parent_releases(
+        &self,
+        eco: Ecosystem,
+        parent: &str,
+        parent_from: &str,
+        child: &str,
+    ) -> Result<Option<(String, i64)>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT releases_json, fetched_at FROM registry_parent_releases
+                 WHERE ecosystem = ?1 AND parent = ?2 AND parent_from = ?3 AND child = ?4",
+                params![eco.osv_name(), parent, parent_from, child],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?)
+    }
+
+    pub fn put_parent_releases(
+        &self,
+        eco: Ecosystem,
+        parent: &str,
+        parent_from: &str,
+        child: &str,
+        releases_json: &str,
+        fetched_at: i64,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO registry_parent_releases(ecosystem, parent, parent_from, child, releases_json, fetched_at)
+             VALUES (?1,?2,?3,?4,?5,?6)",
+            params![eco.osv_name(), parent, parent_from, child, releases_json, fetched_at],
+        )?;
+        Ok(())
+    }
+
+    /// May the registry be asked about this package? Only if the scan saw it and **no** copy of
+    /// it (in any environment) has a private origin (CLAUDE.md invariant 5). Unknown names: no.
+    pub fn registry_queryable(&self, scan: i64, eco: Ecosystem, normalized: &str) -> Result<bool> {
+        let (total, private): (i64, i64) = self.conn.query_row(
+            "SELECT COUNT(*), COALESCE(SUM(origin = 'private'), 0) FROM packages
+             WHERE scan_id = ?1 AND ecosystem = ?2 AND normalized = ?3",
+            params![scan, eco.osv_name(), normalized],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        Ok(total > 0 && private == 0)
+    }
+
+    /// Installed versions of a package in a scan (for the provenance baseline).
+    pub fn installed_versions(
+        &self,
+        scan: i64,
+        eco: Ecosystem,
+        normalized: &str,
+    ) -> Result<Vec<String>> {
+        let mut st = self.conn.prepare(
+            "SELECT DISTINCT version FROM packages WHERE scan_id = ?1 AND ecosystem = ?2 AND normalized = ?3 ORDER BY version",
+        )?;
+        let rows = st.query_map(params![scan, eco.osv_name(), normalized], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     // ───────── audit log (append-only, hash-chained) ─────────
 
     /// Append one audit row and return its `seq`.
@@ -886,6 +1092,24 @@ impl Store {
         }
         Ok(None)
     }
+}
+
+/// A publisher identity as stored (registry claims; not signature-verified).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IdentityRow {
+    pub attested: bool,
+    pub source_repo: Option<String>,
+    pub workflow_path: Option<String>,
+    pub issuer: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BaselineRow {
+    pub identity: IdentityRow,
+    pub first_version: String,
+    pub last_version: String,
+    pub first_seen: i64,
+    pub last_seen: i64,
 }
 
 /// One row of `audit_log`.

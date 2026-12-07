@@ -1,0 +1,27 @@
+{
+ "_trimmed": "real pypi.org/pypi/sampleproject/4.0.0/json response fetched 2026-12-07, trimmed to the fields pkgwatch reads",
+ "info": {
+  "name": "sampleproject",
+  "version": "4.0.0",
+  "requires_dist": [
+   "peppercorn",
+   "check-manifest; extra == \"dev\"",
+   "coverage; extra == \"test\""
+  ],
+  "yanked": false
+ },
+ "urls": [
+  {
+   "filename": "sampleproject-4.0.0-py3-none-any.whl",
+   "packagetype": "bdist_wheel",
+   "upload_time_iso_8601": "2024-11-06T22:37:09.220617Z",
+   "yanked": false
+  },
+  {
+   "filename": "sampleproject-4.0.0.tar.gz",
+   "packagetype": "sdist",
+   "upload_time_iso_8601": "2024-11-06T22:37:10.868088Z",
+   "yanked": false
+  }
+ ]
+}

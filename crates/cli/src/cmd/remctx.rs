@@ -1,32 +1,177 @@
 //! Store- and filesystem-backed implementations of the remediation planner/apply hooks.
-//! Nothing here touches the network (no registry calls: D13 metadata fetching is not built yet, so
-//! release ages come only from the `release_times` cache and provenance is "unavailable").
+//!
+//! Nothing here touches the network. Registry metadata (STEP0 D13) is fetched beforehand by
+//! `regfetch` (only in `pkgw plan`'s online branch) into the SQLite caches, and read back here
+//! according to the [`RegistryMode`]. While planning, every publish-time / provenance / parent
+//! lookup is also *recorded* so the prefetch can ask the registry for exactly what the plan needs.
 
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::path::PathBuf;
 
 use pkgw_intel::osv::parse_record;
 use pkgw_intel::osv::schema::entries_for;
 use pkgw_model::*;
-use pkgw_policy::{CooldownDecision, ProvenanceVerdict};
+use pkgw_policy::{CooldownDecision, ProvenanceVerdict, PublisherIdentity, check_provenance};
 use pkgw_remediate::apply::ApplyHooks;
 use pkgw_remediate::ladder::{ParentRelease, VersionCheck};
 use pkgw_remediate::plan::{ActionItem, PlanContext, gate_for};
-use pkgw_store::Store;
+use pkgw_store::{IdentityRow, Store};
+use serde::{Deserialize, Serialize};
+
+/// Registry caches older than this are refreshed by an online plan and ignored for provenance
+/// and parent candidates. npm publish times are immutable (a version can never be republished),
+/// so an older cached npm publish time is still used; PyPI releases can gain files later, so
+/// their cached time is only used while fresh.
+pub const REGISTRY_TTL_MS: i64 = 24 * 3600 * 1000;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RegistryMode {
+    /// `pkgw plan`: fetch what the plan needs, then read the caches.
+    Online,
+    /// `pkgw plan --offline`: zero sockets; cached publish times only, provenance unavailable.
+    Offline,
+    /// `pkgw plan --no-registry`: zero registry sockets and no registry data at all, so every
+    /// cooldown is unknown (fail closed).
+    Disabled,
+    /// `apply` and the TUI: zero sockets; read the caches the last online `pkgw plan` filled.
+    CacheOnly,
+}
+
+pub type Key = (Ecosystem, String, String);
+
+/// What the planner asked for (recorded while planning).
+#[derive(Default, Clone)]
+pub struct Requests {
+    pub times: BTreeSet<Key>,
+    pub claims: BTreeSet<Key>,
+    /// `(ecosystem, parent, parent installed version, child)`, names normalized.
+    pub parents: BTreeSet<(Ecosystem, String, String, String)>,
+}
+
+/// One cached parent candidate (`registry_parent_releases.releases_json`).
+#[derive(Serialize, Deserialize)]
+pub struct CachedParentRelease {
+    pub version: String,
+    pub child_range: Option<String>,
+}
 
 pub struct Ctx {
     pub store: Store,
     pub search_path: OsString,
     pub now: Timestamp,
+    pub mode: RegistryMode,
+    pub requests: RefCell<Requests>,
+    /// Why a publish time / claim is unknown (filled by the prefetch; untrusted text).
+    pub time_reasons: RefCell<BTreeMap<Key, String>>,
+    pub claim_reasons: RefCell<BTreeMap<Key, String>>,
+    /// Baselines first recorded during this run.
+    pub baselines_recorded: RefCell<BTreeSet<(Ecosystem, String)>>,
 }
 
 impl Ctx {
+    /// Cache-only context (apply).
     pub fn new(store: Store) -> Self {
+        Self::with_mode(store, RegistryMode::CacheOnly)
+    }
+
+    pub fn with_mode(store: Store, mode: RegistryMode) -> Self {
         Ctx {
             store,
             search_path: std::env::var_os("PATH").unwrap_or_default(),
             now: Timestamp::now_utc(),
+            mode,
+            requests: RefCell::default(),
+            time_reasons: RefCell::default(),
+            claim_reasons: RefCell::default(),
+            baselines_recorded: RefCell::default(),
         }
+    }
+
+    pub fn now_ms(&self) -> i64 {
+        pkgw_store::time_to_ms(self.now)
+    }
+
+    pub fn fresh(&self, fetched_at: i64) -> bool {
+        let age = self.now_ms() - fetched_at;
+        (0..REGISTRY_TTL_MS).contains(&age)
+    }
+
+    /// A cached publish time this mode may use.
+    pub fn usable_time(&self, eco: Ecosystem, normalized: &str, version: &str) -> Option<i64> {
+        if self.mode == RegistryMode::Disabled {
+            return None;
+        }
+        let (published, fetched) = self
+            .store
+            .release_time_row(eco, normalized, version)
+            .ok()
+            .flatten()?;
+        (eco == Ecosystem::Npm || self.fresh(fetched)).then_some(published)
+    }
+
+    /// A fresh cached provenance claim (never used offline / with `--no-registry`).
+    pub fn usable_claim(
+        &self,
+        eco: Ecosystem,
+        normalized: &str,
+        version: &str,
+    ) -> Option<IdentityRow> {
+        if matches!(self.mode, RegistryMode::Disabled | RegistryMode::Offline) {
+            return None;
+        }
+        let (row, fetched) = self
+            .store
+            .provenance_claim(eco, normalized, version)
+            .ok()
+            .flatten()?;
+        self.fresh(fetched).then_some(row)
+    }
+
+    /// Why the publish time of a release is unknown (for display).
+    pub fn time_unknown_reason(&self, eco: Ecosystem, normalized: &str, version: &str) -> String {
+        match self.mode {
+            RegistryMode::Disabled => "registry lookups are disabled (--no-registry)".into(),
+            RegistryMode::Offline => "offline and no cached publish time".into(),
+            RegistryMode::CacheOnly => {
+                "no cached publish time (run `pkgw plan` online to fetch it)".into()
+            }
+            RegistryMode::Online => self
+                .time_reasons
+                .borrow()
+                .get(&(eco, normalized.to_owned(), version.to_owned()))
+                .cloned()
+                .unwrap_or_else(|| "no publish time known".into()),
+        }
+    }
+
+    fn claim_unknown_reason(&self, eco: Ecosystem, normalized: &str, version: &str) -> String {
+        match self.mode {
+            RegistryMode::Disabled => "registry lookups are disabled (--no-registry)".into(),
+            RegistryMode::Offline => "offline: provenance is not read".into(),
+            RegistryMode::CacheOnly => {
+                "no fresh cached provenance claim (run `pkgw plan` online)".into()
+            }
+            RegistryMode::Online => self
+                .claim_reasons
+                .borrow()
+                .get(&(eco, normalized.to_owned(), version.to_owned()))
+                .cloned()
+                .unwrap_or_else(|| "no provenance claim known".into()),
+        }
+    }
+}
+
+pub fn identity(eco: Ecosystem, r: &IdentityRow) -> PublisherIdentity {
+    let u = |s: &Option<String>| s.clone().map(Untrusted::new);
+    PublisherIdentity {
+        ecosystem: eco,
+        source_repo: u(&r.source_repo),
+        workflow_path: u(&r.workflow_path),
+        issuer: u(&r.issuer),
+        attested: r.attested,
     }
 }
 
@@ -86,22 +231,84 @@ impl PlanContext for Ctx {
             .find_map(|k| entry.get(k)?.get(child)?.as_str().map(str::to_owned))
     }
 
-    fn parent_releases(&self, _eco: Ecosystem, _parent: &str, _child: &str) -> Vec<ParentRelease> {
-        Vec::new() // needs registry metadata (D13); step 1 is skipped until then
+    fn parent_releases(
+        &self,
+        eco: Ecosystem,
+        parent: &str,
+        parent_version: &str,
+        child: &str,
+    ) -> Vec<ParentRelease> {
+        let parent = pkgw_versions::normalize_name(eco, parent);
+        let child = pkgw_versions::normalize_name(eco, child);
+        self.requests.borrow_mut().parents.insert((
+            eco,
+            parent.clone(),
+            parent_version.to_owned(),
+            child.clone(),
+        ));
+        if matches!(self.mode, RegistryMode::Disabled | RegistryMode::Offline) {
+            return Vec::new();
+        }
+        let Some((json, fetched)) = self
+            .store
+            .parent_releases(eco, &parent, parent_version, &child)
+            .ok()
+            .flatten()
+        else {
+            return Vec::new();
+        };
+        if !self.fresh(fetched) {
+            return Vec::new();
+        }
+        serde_json::from_str::<Vec<CachedParentRelease>>(&json)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|r| ParentRelease {
+                version: r.version,
+                child_range: r.child_range,
+            })
+            .collect()
     }
 
     fn published_at(&self, eco: Ecosystem, normalized: &str, version: &str) -> Option<Timestamp> {
-        self.store
-            .release_time(eco, normalized, version)
-            .ok()
-            .flatten()
+        self.requests
+            .borrow_mut()
+            .times
+            .insert((eco, normalized.to_owned(), version.to_owned()));
+        self.usable_time(eco, normalized, version)
             .map(pkgw_store::ms_to_time)
     }
 
-    fn provenance(&self, _eco: Ecosystem, _normalized: &str, _version: &str) -> ProvenanceVerdict {
-        ProvenanceVerdict::Unavailable {
-            reason: Untrusted::new("registry provenance is not fetched in this build".to_owned()),
+    fn provenance(&self, eco: Ecosystem, normalized: &str, version: &str) -> ProvenanceVerdict {
+        self.requests
+            .borrow_mut()
+            .claims
+            .insert((eco, normalized.to_owned(), version.to_owned()));
+        let candidate = match self.usable_claim(eco, normalized, version) {
+            Some(row) => Ok(identity(eco, &row)),
+            None => Err(Untrusted::new(
+                self.claim_unknown_reason(eco, normalized, version),
+            )),
+        };
+        let baseline = self
+            .store
+            .provenance_baseline(eco, normalized)
+            .ok()
+            .flatten()
+            .map(|b| identity(eco, &b.identity));
+        let verdict = check_provenance(baseline.as_ref(), candidate.as_ref().map_err(Clone::clone));
+        // A baseline first recorded during this very run is a first observation: it can reveal a
+        // regression (installed attested, target not), but it must not count as established
+        // continuity, so it cannot unlock a Tier 1 bypass or L2 until a later plan.
+        if verdict.is_continuous()
+            && self
+                .baselines_recorded
+                .borrow()
+                .contains(&(eco, normalized.to_owned()))
+        {
+            return ProvenanceVerdict::NoBaseline;
         }
+        verdict
     }
 }
 

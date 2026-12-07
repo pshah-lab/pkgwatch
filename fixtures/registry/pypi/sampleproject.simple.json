@@ -1,0 +1,29 @@
+{
+ "meta": {
+  "_last-serial": 25862117,
+  "api-version": "1.4"
+ },
+ "name": "sampleproject",
+ "versions": [
+  "1.2.0",
+  "1.3.0",
+  "1.3.1",
+  "2.0.0",
+  "3.0.0",
+  "4.0.0"
+ ],
+ "files": [
+  {
+   "filename": "sampleproject-4.0.0-py3-none-any.whl",
+   "upload-time": "2024-11-06T22:37:09.220617Z",
+   "yanked": false,
+   "provenance": "https://pypi.org/integrity/sampleproject/4.0.0/sampleproject-4.0.0-py3-none-any.whl/provenance"
+  },
+  {
+   "filename": "sampleproject-4.0.0.tar.gz",
+   "upload-time": "2024-11-06T22:37:10.868088Z",
+   "yanked": false,
+   "provenance": "https://pypi.org/integrity/sampleproject/4.0.0/sampleproject-4.0.0.tar.gz/provenance"
+  }
+ ]
+}

@@ -100,7 +100,7 @@ pub fn run_apply(a: &ApplyArgs, out: &Out) -> Result<u8> {
             ApplyData {
                 outcome,
                 report: &report,
-                planned: plan.actions.iter().map(action_out).collect(),
+                planned: plan.actions.iter().map(|a| action_out(a, None)).collect(),
                 recovered_snapshots: recovered,
                 cause: cause
                     .as_deref()

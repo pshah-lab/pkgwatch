@@ -35,7 +35,10 @@ impl Env {
             .env("HOME", self.home())
             .env("PATH", self.tmp.path().join("shim"))
             .env("PKGW_STATE_DIR", self.state())
-            .env("PKGW_TEST_ALLOW_HTTP1", "1");
+            .env("PKGW_TEST_ALLOW_HTTP1", "1")
+            // Never the real registries: a closed local port (connection refused → fail closed).
+            .env("PKGW_NPM_REGISTRY_URL", "http://127.0.0.1:9")
+            .env("PKGW_PYPI_URL", "http://127.0.0.1:9");
         if let Some(u) = osv {
             c.env("PKGW_OSV_URL", u);
         }

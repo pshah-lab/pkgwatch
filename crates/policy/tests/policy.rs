@@ -473,14 +473,30 @@ fn provenance_regressions() {
 }
 
 #[test]
-fn provenance_gains_are_not_regressions() {
+fn provenance_gains_are_not_regressions_but_prove_no_continuity() {
+    // Gaining attestations is not a regression, but an unattested baseline is no continuity
+    // evidence either, so it must never read as `Continuous` (which can unlock a KEV bypass).
     let mut b = ident();
     b.attested = false;
     b.workflow_path = None;
     let c = ident();
     assert_eq!(
         check_provenance(Some(&b), Ok(&c)),
-        ProvenanceVerdict::Continuous
+        ProvenanceVerdict::NoBaseline
+    );
+}
+
+#[test]
+fn never_attested_baseline_and_candidate_is_not_continuous() {
+    let mut b = ident();
+    b.attested = false;
+    b.source_repo = None;
+    b.workflow_path = None;
+    b.issuer = None;
+    let c = b.clone();
+    assert_eq!(
+        check_provenance(Some(&b), Ok(&c)),
+        ProvenanceVerdict::NoBaseline
     );
 }
 

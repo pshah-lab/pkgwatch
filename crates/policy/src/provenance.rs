@@ -74,7 +74,9 @@ fn same(a: &Option<Untrusted<String>>, b: &Option<Untrusted<String>>) -> bool {
 /// 3. baseline attested, candidate not → `AttestationsDropped`;
 /// 4. baseline had a repo / workflow / issuer and the candidate's differs (including missing) →
 ///    the matching `*Changed` regression;
-/// 5. otherwise `Continuous`.
+/// 5. no regression but the baseline was never attested → `NoBaseline` (no continuity evidence,
+///    so no KEV bypass);
+/// 6. otherwise `Continuous`.
 ///
 /// A field the baseline never had (`None`) is not compared: gaining an identity is not a regression.
 pub fn check_provenance(
@@ -113,6 +115,12 @@ pub fn check_provenance(
             from: base.issuer.clone(),
             to: cand.issuer.clone(),
         });
+    }
+    // Reached only when nothing regressed. A baseline that was never attested proves no
+    // continuity ("still unattested" and "newly attested" alike), so it must not unlock the KEV
+    // bypass: report it as having no usable baseline.
+    if !base.attested {
+        return ProvenanceVerdict::NoBaseline;
     }
     ProvenanceVerdict::Continuous
 }

@@ -193,7 +193,7 @@ impl PlanContext for World {
     fn parent_range_for_child(&self, _: &Environment, _: &str, _: &str) -> Option<String> {
         Some("1.2.5".into()) // excludes the fix → step 3
     }
-    fn parent_releases(&self, _: Ecosystem, _: &str, _: &str) -> Vec<ParentRelease> {
+    fn parent_releases(&self, _: Ecosystem, _: &str, _: &str, _: &str) -> Vec<ParentRelease> {
         vec![]
     }
     fn published_at(&self, _: Ecosystem, _: &str, _: &str) -> Option<Timestamp> {

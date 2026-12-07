@@ -40,6 +40,18 @@ pub fn epss_url() -> String {
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| pkgw_intel::feeds::DEFAULT_EPSS_URL.into())
 }
+/// Registry metadata endpoints (D13). Tests point these at local mock servers. Values with
+/// credentials, a query or a fragment are refused by `RegistryClient::new`.
+pub fn npm_registry_url() -> Option<String> {
+    std::env::var("PKGW_NPM_REGISTRY_URL")
+        .ok()
+        .filter(|s| !s.is_empty())
+}
+pub fn pypi_url() -> Option<String> {
+    std::env::var("PKGW_PYPI_URL")
+        .ok()
+        .filter(|s| !s.is_empty())
+}
 /// Tests point the client at plain-HTTP mock servers. Compiled out of release builds, so the
 /// shipped binary always requires HTTP/2.
 pub fn allow_http1() -> bool {

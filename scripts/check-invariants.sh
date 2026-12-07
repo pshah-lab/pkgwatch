@@ -13,11 +13,20 @@ hits=$(grep -rnE '(process::Command|Command::new|disallowed_methods)' crates --i
 [ -n "$hits" ] && report "process spawning outside crates/remediate/src/runner/" "$hits"
 
 # 2. Network capability: minted only by the CLI's online paths (plus its definition and tests).
+#    scan.rs (OSV), sync.rs (KEV/EPSS) and plan.rs (registry metadata, D13: the online branch of
+#    `pkgw plan`, skipped by --offline and --no-registry). Nothing else, including the TUI and
+#    apply, which read only the caches.
 hits=$(grep -rn 'grant_for_online_run' crates --include='*.rs' \
         | grep -vE '^crates/[^/]+/tests/' \
         | grep -vE '^crates/intel/src/net\.rs:' \
-        | grep -vE '^crates/cli/src/cmd/(scan|sync)\.rs:' || true)
-[ -n "$hits" ] && report "NetCapability minted outside cli scan/sync" "$hits"
+        | grep -vE '^crates/cli/src/cmd/(scan|sync|plan)\.rs:' || true)
+[ -n "$hits" ] && report "NetCapability minted outside cli scan/sync/plan" "$hits"
+# 2b. plan.rs mints it exactly once (the online registry branch).
+n=$(grep -c 'grant_for_online_run' crates/cli/src/cmd/plan.rs || true)
+[ "$n" != "1" ] && report "plan.rs must mint NetCapability exactly once (found $n)" "$(grep -n grant_for_online_run crates/cli/src/cmd/plan.rs || true)"
+# 2c. Registry modules never mint a capability or follow metadata URLs (they take an Http).
+hits=$(grep -rnE 'grant_for_online_run|Http::new' crates/intel/src/registry crates/cli/src/cmd/regfetch.rs crates/cli/src/cmd/remctx.rs || true)
+[ -n "$hits" ] && report "registry code builds its own HTTP client" "$hits"
 
 # 3. Never follow links during discovery.
 hits=$(grep -rnE 'follow_links\(\s*true|canonicalize\(' crates/discovery/src || true)

@@ -1,0 +1,105 @@
+{
+ "_trimmed": "real registry.npmjs.org/sigstore response fetched 2026-12-07, trimmed to 4 versions and the fields pkgwatch reads",
+ "name": "sigstore",
+ "dist-tags": {
+  "latest": "5.0.1"
+ },
+ "time": {
+  "created": "2022-08-08T20:42:14.283Z",
+  "modified": "2026-11-05T00:20:43.166Z",
+  "4.1.0": "2025-12-19T16:54:56.285Z",
+  "4.1.1": "2026-05-22T21:24:32.350Z",
+  "5.0.0": "2026-06-01T21:02:52.319Z",
+  "5.0.1": "2026-11-05T00:20:42.798Z"
+ },
+ "versions": {
+  "4.1.0": {
+   "name": "sigstore",
+   "version": "4.1.0",
+   "dependencies": {
+    "@sigstore/tuf": "^4.0.1",
+    "@sigstore/core": "^3.1.0",
+    "@sigstore/sign": "^4.1.0",
+    "@sigstore/bundle": "^4.0.0",
+    "@sigstore/verify": "^3.1.0",
+    "@sigstore/protobuf-specs": "^0.5.0"
+   },
+   "dist": {
+    "integrity": "sha512-/fUgUhYghuLzVT/gaJoeVehLCgZiUxPCPMcyVNY0lIf/cTCz58K/WTI7PefDarXxp9nUKpEwg1yyz3eSBMTtgA==",
+    "tarball": "https://registry.npmjs.org/sigstore/-/sigstore-4.1.0.tgz",
+    "attestations": {
+     "url": "https://registry.npmjs.org/-/npm/v1/attestations/sigstore@4.1.0",
+     "provenance": {
+      "predicateType": "https://slsa.dev/provenance/v1"
+     }
+    }
+   }
+  },
+  "4.1.1": {
+   "name": "sigstore",
+   "version": "4.1.1",
+   "dependencies": {
+    "@sigstore/tuf": "^4.0.2",
+    "@sigstore/core": "^3.2.1",
+    "@sigstore/sign": "^4.1.1",
+    "@sigstore/bundle": "^4.0.0",
+    "@sigstore/verify": "^3.1.1",
+    "@sigstore/protobuf-specs": "^0.5.0"
+   },
+   "dist": {
+    "integrity": "sha512-endqECJkfhozrXMK5ngu/UAA0xVcVEFdnHJCElGaExypjW+HK5i6zu3NteLoaX/iFbRUbC3+DjttQs0GARr+5w==",
+    "tarball": "https://registry.npmjs.org/sigstore/-/sigstore-4.1.1.tgz",
+    "attestations": {
+     "url": "https://registry.npmjs.org/-/npm/v1/attestations/sigstore@4.1.1",
+     "provenance": {
+      "predicateType": "https://slsa.dev/provenance/v1"
+     }
+    }
+   }
+  },
+  "5.0.0": {
+   "name": "sigstore",
+   "version": "5.0.0",
+   "dependencies": {
+    "@sigstore/tuf": "^5.0.0",
+    "@sigstore/core": "^4.0.0",
+    "@sigstore/sign": "^5.0.0",
+    "@sigstore/bundle": "^5.0.0",
+    "@sigstore/verify": "^4.0.0",
+    "@sigstore/protobuf-specs": "^0.5.0"
+   },
+   "dist": {
+    "integrity": "sha512-hJqJfoG/e4qFQaauQL00c6J6FrHLBGKtkFvW3JbTSIEFOhLrSjdSM/gWd/yUOfYo/gsERehTXGC1VZWX+9X4Dg==",
+    "tarball": "https://registry.npmjs.org/sigstore/-/sigstore-5.0.0.tgz",
+    "attestations": {
+     "url": "https://registry.npmjs.org/-/npm/v1/attestations/sigstore@5.0.0",
+     "provenance": {
+      "predicateType": "https://slsa.dev/provenance/v1"
+     }
+    }
+   }
+  },
+  "5.0.1": {
+   "name": "sigstore",
+   "version": "5.0.1",
+   "dependencies": {
+    "@sigstore/tuf": "^5.0.1",
+    "@sigstore/core": "^4.0.0",
+    "@sigstore/sign": "^5.1.0",
+    "@sigstore/bundle": "^5.0.1",
+    "@sigstore/verify": "^4.1.3",
+    "@sigstore/protobuf-specs": "^0.5.2"
+   },
+   "dist": {
+    "integrity": "sha512-LNdyRQ9ex5Nola93z1Xfm9WewHiy1v3XDH8SVizrWzPcGTuHpi3C5U6EQuCNH7Oo7G3j+16cnNf9Vd3VZxpafA==",
+    "tarball": "https://registry.npmjs.org/sigstore/-/sigstore-5.0.1.tgz",
+    "attestations": {
+     "url": "https://registry.npmjs.org/-/npm/v1/attestations/sigstore@5.0.1",
+     "provenance": {
+      "predicateType": "https://slsa.dev/provenance/v1"
+     }
+    }
+   }
+  }
+ }
+}

@@ -1593,9 +1593,13 @@ dependencies = [
 name = "pkgw-intel"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "cvss",
  "flate2",
+ "hex",
+ "pep440_rs",
  "pkgw-model",
+ "pkgw-sanitize",
  "pkgw-store",
  "pkgw-versions",
  "reqwest",

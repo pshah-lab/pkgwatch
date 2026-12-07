@@ -14,6 +14,9 @@ use pkgw_remediate::plan::PlanDoc;
 use pkgw_store::Store;
 use pkgw_tui::{AuditEntry, Dashboard, FeedInfo, Host, ScanInfo, SnapshotInfo};
 
+// The TUI never opens registry sockets: it reads the caches the last online `pkgw plan` filled.
+use super::remctx::RegistryMode;
+
 use crate::output::{Out, safe};
 use crate::{ScanArgs, TuiArgs, exit, paths};
 
@@ -112,7 +115,7 @@ impl Host for CliHost {
         drop(store);
         if d.scan.is_some() {
             // Preview only (not stored, so it cannot be confirmed): same planner as `pkgw plan`.
-            match super::plan::build(Tier::T2Elevated, None, false) {
+            match super::plan::build(Tier::T2Elevated, None, false, RegistryMode::CacheOnly) {
                 Ok(b) => d.queue = Some(b.plan),
                 Err(e) => d
                     .warnings
@@ -137,7 +140,13 @@ impl Host for CliHost {
     }
 
     fn stage(&mut self, env_ids: &BTreeSet<String>) -> Result<PlanDoc> {
-        Ok(super::plan::build(Tier::T2Elevated, Some(env_ids), true)?.plan)
+        Ok(super::plan::build(
+            Tier::T2Elevated,
+            Some(env_ids),
+            true,
+            RegistryMode::CacheOnly,
+        )?
+        .plan)
     }
 
     fn apply(&mut self, confirmation: &str, dry_run: bool) -> Result<String> {
