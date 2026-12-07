@@ -60,4 +60,13 @@ hits=$(grep -rnE 'HardenedRunner|CommandRunner|runner::exec|NetCapability|grant_
 hits=$(grep -nE '^\s*(tokio|reqwest|hyper|pkgw-intel)\b' crates/tui/Cargo.toml || true)
 [ -n "$hits" ] && report "tui depends on a runtime/network crate" "$hits"
 
+# 8. Scheduler integration (Phase 3b) is Level 0: it mints no network capability (the scheduled
+#    run reuses the sync-db and scan paths), and it never plans, applies, snapshots or uses the
+#    runner. Only install/uninstall may use the snapshot crate's no-follow file primitives;
+#    the scheduled job itself (run.rs) may not touch pkgw_snapshot at all.
+hits=$(grep -rnE 'grant_for_online_run|Http::new|NetCapability|pkgw_remediate|MutationGrant|issue_grant|plan::|apply::|Snapshotter|HardenedRunner' crates/cli/src/cmd/schedule || true)
+[ -n "$hits" ] && report "schedule code reaches beyond Level 0 monitoring" "$hits"
+hits=$(grep -nE 'pkgw_snapshot' crates/cli/src/cmd/schedule/run.rs || true)
+[ -n "$hits" ] && report "schedule run uses the snapshot crate" "$hits"
+
 exit $fail

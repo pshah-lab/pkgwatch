@@ -1,7 +1,9 @@
 //! `pkgw` — headless CLI. Permission Level 0 (monitor) is the default: every command is
 //! read-only except `apply --confirm <fingerprint>` (and `rollback`, and the same two paths behind
 //! the TUI's confirmation modals), which mutate only the exact plan the user confirmed.
-//! `schedule` arrives in a later phase.
+//! `schedule install` writes OS scheduler files for a Level 0 monitor job (`schedule run`:
+//! sync-db, then a read-only scan) and prints the commands that activate them; pkgw itself never
+//! runs launchctl, systemctl or schtasks.
 
 mod cmd;
 mod output;
@@ -56,6 +58,66 @@ pub enum Command {
     Rollback(RollbackArgs),
     /// Interactive five-view terminal UI (Level 0: changes only after a typed confirmation).
     Tui(TuiArgs),
+    /// Periodic Level 0 monitor job via the OS scheduler (launchd, systemd user timer, Task
+    /// Scheduler). Writes/removes files and prints the activation commands; never runs them.
+    Schedule(ScheduleArgs),
+}
+
+#[derive(clap::Args, Debug)]
+pub struct ScheduleArgs {
+    #[command(subcommand)]
+    pub cmd: ScheduleCmd,
+}
+
+#[derive(clap::Args, Debug, Clone)]
+pub struct ScheduleTarget {
+    /// Scheduler format. Default: this host's (launchd on macOS, systemd on Linux, windows).
+    #[arg(long, value_enum)]
+    pub platform: Option<cmd::schedule::Platform>,
+    /// Directory for the scheduler files instead of the per-user default (also: PKGW_SCHEDULE_DIR).
+    #[arg(long, value_name = "PATH")]
+    pub dir: Option<PathBuf>,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum ScheduleCmd {
+    /// Write the scheduler file(s) and print the command(s) that activate them.
+    Install {
+        #[command(flatten)]
+        target: ScheduleTarget,
+        /// Run every N hours (clamped to 1..=168). A random start offset is added.
+        #[arg(long, value_name = "HOURS", default_value_t = cmd::schedule::DEFAULT_EVERY_H)]
+        every: u32,
+        /// Overwrite files that exist but were not written by pkgw (never a symlink).
+        #[arg(long)]
+        force: bool,
+    },
+    /// Remove only files carrying pkgw's marker and print the deactivation command(s).
+    Uninstall {
+        #[command(flatten)]
+        target: ScheduleTarget,
+    },
+    /// Show the scheduler files and the last scheduled run (never queries the OS scheduler).
+    Status {
+        #[command(flatten)]
+        target: ScheduleTarget,
+    },
+    /// Print the generated scheduler file(s) to stdout without touching disk.
+    Print {
+        /// Scheduler format. Default: this host's.
+        #[arg(long, value_enum)]
+        platform: Option<cmd::schedule::Platform>,
+        /// Run every N hours (clamped to 1..=168).
+        #[arg(long, value_name = "HOURS", default_value_t = cmd::schedule::DEFAULT_EVERY_H)]
+        every: u32,
+    },
+    /// The scheduled job itself: sync-db, then a read-only online scan; records the result.
+    #[command(hide = true)]
+    Run {
+        /// State directory (the scheduler passes it explicitly).
+        #[arg(long, value_name = "PATH")]
+        state_dir: Option<PathBuf>,
+    },
 }
 
 #[derive(clap::Args, Debug)]

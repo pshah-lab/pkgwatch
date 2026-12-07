@@ -6,6 +6,7 @@ mod regfetch;
 mod remctx;
 mod render;
 mod scan;
+pub mod schedule;
 mod sync;
 mod tui;
 
@@ -24,6 +25,7 @@ pub fn run(cli: &Cli, out: &Out) -> Result<u8> {
         Command::Apply(a) => apply::run_apply(a, out),
         Command::Rollback(a) => apply::run_rollback(a, out),
         Command::Tui(a) => tui::run(a, out),
+        Command::Schedule(a) => schedule::run(a, out),
     }
 }
 

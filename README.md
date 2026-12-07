@@ -44,7 +44,32 @@ pkgw sync-db --osv-only         # only the OSV database (incremental after the f
 pkgw scan --offline             # no network; matches against the synced OSV database
 pkgw findings --tier 1          # re-show the last scan's findings at T0–T1
 pkgw doctor                     # read-only health check
+pkgw schedule install           # periodic monitor job (daily; --every <hours>, 1..168)
+pkgw schedule status            # scheduler files + last scheduled run (static; never asks the OS)
+pkgw schedule print             # show the generated launchd/systemd/Task Scheduler file, write nothing
+pkgw schedule uninstall         # remove only files pkgw wrote
 ```
+
+### Scheduled monitoring
+
+`pkgw schedule install` sets up a Level 0 (monitor-only) job: `pkgw schedule run` refreshes the feeds
+(`sync-db`) and then runs a read-only online `scan`. It never plans or applies anything. Each run appends an
+`audit_log` row (actor `schedule`) with its outcome and exit code, which `pkgw schedule status` shows. A lock
+file in the state directory makes an overlapping run skip itself.
+
+pkgw never runs `launchctl`, `systemctl` or `schtasks`. It writes the definition file and prints the
+command(s) for you to run:
+
+| Platform | File(s) written | Activate (printed) |
+|---|---|---|
+| macOS launchd | `~/Library/LaunchAgents/pkgwatch.monitor.plist` | `launchctl bootstrap gui/<uid> <plist>` |
+| Linux systemd (user) | `~/.config/systemd/user/pkgwatch-monitor.{service,timer}` | `systemctl --user daemon-reload` then `systemctl --user enable --now pkgwatch-monitor.timer` |
+| Windows Task Scheduler | `<state dir>\schedule\pkgwatch-monitor.xml` | `schtasks /Create /TN pkgwatch-monitor /XML <file>` |
+
+The Windows XML is generated but has **not been tested on real Windows**; review it before registering.
+The start time gets a random offset so installs don't all query OSV at once. `--dir` or `PKGW_SCHEDULE_DIR`
+writes the files somewhere else. An existing file that pkgw didn't write is never overwritten without
+`--force`, and a symlink is never written through.
 
 ### Exit codes
 

@@ -13,6 +13,10 @@ The design record is `STEP0.md` in the design repository. The rules below are th
      `tokio::process::Command::new`. Only the Phase 2 `crates/remediate/src/runner/` may
      `#[allow]` it. Test files may `#![allow]` it, for canary shims only.
    - Tested by `crates/discovery/tests/no_exec.rs` (PATH canary shims) and the strace test in `crates/cli/tests/cli.rs`.
+   - This includes the OS schedulers: `pkgw schedule` writes launchd/systemd/Task Scheduler files and *prints*
+     the `launchctl`/`systemctl`/`schtasks` commands. It never runs them and never queries the scheduler.
+     `schedule run` is Level 0 only (sync-db then scan, audit actor `schedule`). It mints no `NetCapability` and
+     never plans, applies or snapshots (`scripts/check-invariants.sh` §8).
 2. **The pnpm content store is never scanned.** Its paths are pruned in `discovery::walk`.
 3. **Never follow symlinks or reparse points while walking** (`follow_links(false)`). A link is recorded as an
    informational `CoverageGap`, not traversed.
@@ -58,7 +62,7 @@ Precedence: 1 > 4 > 3. Private or unparseable packages don't trigger 4.
 
 `model` (pure types) · `sanitize` · `versions` (PEP 440, node-semver, OSV ranges) · `discovery` (plane 1, sync,
 no exec) · `store` (rusqlite, migrations in `crates/store/migrations`) · `intel` (OSV/KEV/EPSS, triage, assess)
-· `cli` (bin `pkgw`). Phase 2 adds `policy`, `snapshot`, `remediate` and `tui`.
+· `cli` (bin `pkgw`; `cmd/schedule` = OS scheduler files + the scheduled run). Phase 2 adds `policy`, `snapshot`, `remediate` and `tui`.
 
 ## Working conventions
 

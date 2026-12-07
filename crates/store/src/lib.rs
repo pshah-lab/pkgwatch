@@ -1209,6 +1209,29 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// The newest audit row written by `actor` for `event` (e.g. the last scheduled run).
+    pub fn last_audit(&self, actor: &str, event: &str) -> Result<Option<AuditRow>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT seq, at, actor, event, detail_json, prev_hash, hash FROM audit_log
+                 WHERE actor = ?1 AND event = ?2 ORDER BY seq DESC LIMIT 1",
+                params![actor, event],
+                |r| {
+                    Ok(AuditRow {
+                        seq: r.get(0)?,
+                        at: r.get(1)?,
+                        actor: r.get(2)?,
+                        event: r.get(3)?,
+                        detail_json: r.get(4)?,
+                        prev_hash: r.get(5)?,
+                        hash: r.get(6)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
     /// Recompute the hash chain. `Ok(None)` if intact, else the first broken `seq`.
     pub fn verify_audit_chain(&self) -> Result<Option<i64>> {
         use sha2::Digest as _;
