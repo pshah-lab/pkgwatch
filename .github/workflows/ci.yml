@@ -154,7 +154,10 @@ jobs:
           mkdir "$w/proj" && cd "$w/proj" && npm init -y >/dev/null
           npm install --offline --no-audit --no-fund "$w"/pshah-lab-pkgwatch-linux-x64-*.tgz "$w"/pshah-lab-pkgwatch-0.0.0-ci.tgz
           ./node_modules/.bin/pkgw --version
-          PKGW_STATE_DIR="$w/state" ./node_modules/.bin/pkgw doctor --json > /dev/null
+          # A fresh state dir has never synced feeds, so doctor reports INCOMPLETE (exit 3) by design.
+          rc=0; PKGW_STATE_DIR="$w/state" ./node_modules/.bin/pkgw doctor --json > "$w/doctor.json" || rc=$?
+          [ "$rc" = 0 ] || [ "$rc" = 3 ] || { echo "doctor exited $rc"; exit 1; }
+          node -e 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))' "$w/doctor.json"
       - name: Python wheel builds and runs
         run: |
           set -euo pipefail
