@@ -684,3 +684,67 @@ fixtures/
 
 Once you've confirmed (or overridden) these, Phase 1 starts with `model` + `sanitize` + `versions`, test-first,
 because everything else depends on them.
+
+---
+
+## 7. Phase 3 (as built, recorded after the fact)
+
+Phase 3 was planned outside this document. This section records what shipped so the design record matches the
+code. The source of truth is the code plus `scripts/check-invariants.sh`. Where they differ from this text, they win.
+
+### 7.1 Phase 3a: offline OSV database (`a34b560`)
+
+- **`pkgw sync-db`** downloads the OSV bulk exports for npm and PyPI from
+  `https://storage.googleapis.com/osv-vulnerabilities/<ECOSYSTEM>/`. The first sync takes `all.zip`.
+  Later syncs read `modified_id.csv` and fetch only the changed records, with a 2-hour cursor overlap
+  (`intel::osv::bulk`). Raw JSON is zstd-compressed (resolves **D4**). Downloads have size caps and zip-bomb checks.
+- **One transaction per ecosystem.** The `sync_state` row (`osv:npm`, `osv:PyPI`) is written inside the import
+  transaction. A failed sync leaves the previous DB untouched (invariant 4).
+- **`scan --offline`** matches against the local DB with the existing OSV range evaluator. An ecosystem with no
+  `sync_state` row stays `Unscanned`, never `Clean`. The DB's age is reported as additive JSON fields
+  (`schema_version` stays 1). A DB older than 7 days (`STALE_FEED_MS`) triggers a warning, and `doctor` reports it.
+- No new network call sites. `NetCapability` is still minted only in the CLI's online branches.
+
+### 7.2 Phase 3b: OS scheduler integration, monitor-only (`876e720`)
+
+- **`pkgw schedule install | uninstall | status | print`** writes (or, for `print`, shows) a launchd plist, a
+  systemd user service and timer, or a Task Scheduler XML. `--every N` hours is clamped to 1..=168, and a random
+  start offset is added so that nothing identifies the machine. Paths are validated against hostile input and
+  escaped per format.
+- The tool **prints** the `launchctl`/`systemctl`/`schtasks` commands and never runs them or queries the
+  scheduler (invariant 1). Activation is always a human step.
+- **`pkgw schedule run`** (hidden; it's what the unit invokes) is Level 0 only: `sync-db` then `scan`, under an OS
+  advisory lock (`File::try_lock`, which raised the MSRV to 1.89), audited as actor `schedule`.
+- Enforced by `check-invariants.sh` §8.
+
+### 7.3 Phase 3c: scheduled staging with a human in the loop (`955b5fb`)
+
+- **Proposals.** After its scan, `schedule run` builds a plan exactly as `pkgw plan` does and stores it in the
+  `proposals` table (migration `0004`), **not** in `plans`. Because `apply --confirm` resolves only against `plans`,
+  a proposal's fingerprint can never be applied. A newer proposal for the same environment set marks the older one
+  `superseded`.
+- **Staleness.** A proposal needs a refresh if it is older than the plan expiry (`PLAN_TTL_MINUTES`), if a newer
+  scan has finished, or if a guarded lockfile or manifest changed (by existence or SHA-256, never following links).
+- **Refresh is a human act.** `plan --pending` lists proposals. `plan --refresh <id>` (or `R` in the TUI) builds a
+  fresh plan from the cache, stores it in `plans` with a new fingerprint and marks the proposal `refreshed`.
+  Applying it still needs a typed `apply --confirm <fingerprint>`.
+- **Level 2 is locked off.** `issue_grant` refuses `L2ScopedAuto` (`Level2Disabled`) the same way it refuses
+  Level 0. Nothing outside `crates/policy` names it. Enforced by `check-invariants.sh` §9, which has an
+  injected-violation test. This supersedes the original Level 2 "scoped auto-update" idea: there is no
+  unattended auto-update, ever (CLAUDE.md invariant 12).
+
+### 7.4 CI additions (`4950eb0`)
+
+- An **MSRV job** builds with the `rust-version` declared in `Cargo.toml`.
+- A **scheduler job** runs on macOS, Linux and Windows. It writes the generated units into a temp dir and validates
+  them with the OS's own tool: `plutil -lint`, `systemd-analyze --user verify`, and
+  `schtasks /Create` + `/Query` + `/Delete`. Nothing stays registered. Before this job, the Windows output was
+  generated but had never been tested on real Windows.
+- **Status:** the repository has no git remote yet, so these jobs have never run.
+
+### 7.5 Still open
+
+- **D1 (name).** `pkgwatch` is taken on crates.io by an unrelated project (an AUR PKGBUILD scanner, first published
+  2026-06-13). `pkgw` and every `pkgw-*` library name were free on 2026-12-08. The workspace is still
+  `publish = false`, and `repository` is a placeholder.
+- **D15 (unverified facts V1–V7)** stays behind version-gated tables until each one is checked against a primary source.
