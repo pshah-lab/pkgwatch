@@ -3,7 +3,7 @@
 #
 # One-time repository setup (not automatable from here):
 #   * Environments `npm` and `pypi`, each with required reviewers. The publish jobs wait for approval.
-#   * npm: configure Trusted Publishing for `pkgwatch` and each `@pkgwatch/cli-*` package
+#   * npm: configure Trusted Publishing for `@pkgwatch/cli` and each `@pkgwatch/cli-*` package
 #     (workflow: release.yml, environment: npm). No NPM_TOKEN is used.
 #   * PyPI: add a Trusted Publisher for `pkgwatch` (workflow: release.yml, environment: pypi).
 #   * Optional Windows signing: vars SIGNPATH_ORGANIZATION_ID, SIGNPATH_PROJECT_SLUG,

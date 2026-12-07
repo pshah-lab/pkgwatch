@@ -85,7 +85,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cargo build --release --locked -p pkgwatch
+          cargo build --release --locked -p pkgw
           exe="$PWD/target/release/pkgw"; [ "$RUNNER_OS" = "Windows" ] && exe="$exe.exe"
           export PKGW_STATE_DIR="$RUNNER_TEMP/pkgw-state"
           "$exe" schedule install --dir "$RUNNER_TEMP/sched" --json | tee "$RUNNER_TEMP/install.json"
@@ -145,14 +145,14 @@ jobs:
       - name: npm launcher round-trip (packed tarballs, offline install)
         run: |
           set -euo pipefail
-          cargo build --release --locked -p pkgwatch
+          cargo build --release --locked -p pkgw
           w="$RUNNER_TEMP/npm"; mkdir -p "$w/art/x86_64-unknown-linux-musl"
           cp target/release/pkgw "$w/art/x86_64-unknown-linux-musl/"
           node packaging/npm/stage.js --version 0.0.0-ci --artifacts "$w/art" --out "$w/out" --allow-missing
           (cd "$w/out/cli-linux-x64" && npm pack --pack-destination "$w")
           (cd "$w/out/pkgwatch" && npm pack --pack-destination "$w")
           mkdir "$w/proj" && cd "$w/proj" && npm init -y >/dev/null
-          npm install --offline --no-audit --no-fund "$w"/pkgwatch-cli-linux-x64-*.tgz "$w"/pkgwatch-0.0.0-ci.tgz
+          npm install --offline --no-audit --no-fund "$w"/pkgwatch-cli-linux-x64-*.tgz "$w"/pkgwatch-cli-0.0.0-ci.tgz
           ./node_modules/.bin/pkgw --version
           PKGW_STATE_DIR="$w/state" ./node_modules/.bin/pkgw doctor --json > /dev/null
       - name: Python wheel builds and runs

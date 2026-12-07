@@ -21,7 +21,7 @@ classifiers = [
 dynamic = ["version", "readme"]
 
 [project.urls]
-Repository = "https://github.com/OWNER/pkgwatch"
+Repository = "https://github.com/pshah-lab/pkgwatch"
 
 [tool.maturin]
 bindings = "bin"

@@ -1,9 +1,9 @@
 {
-  "name": "pkgwatch",
+  "name": "@pkgwatch/cli",
   "version": "0.0.0-dev",
   "description": "Local-first package vulnerability & malware scanner for npm, pnpm, uv and pip (zero telemetry)",
   "license": "MIT OR Apache-2.0",
-  "repository": { "type": "git", "url": "git+https://github.com/OWNER/pkgwatch.git" },
+  "repository": { "type": "git", "url": "git+https://github.com/pshah-lab/pkgwatch.git" },
   "bin": { "pkgw": "bin/pkgw.js" },
   "files": ["bin/pkgw.js", "README.md", "LICENSE-MIT", "LICENSE-APACHE"],
   "engines": { "node": ">=18" },
