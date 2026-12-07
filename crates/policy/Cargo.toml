@@ -1,0 +1,22 @@
+[package]
+name = "pkgw-policy"
+description = "Plane 3: cooldown, provenance continuity, plan fingerprints and permission levels (pure logic, no I/O)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+pkgw-model = { workspace = true }
+pkgw-sanitize = { workspace = true }
+pkgw-versions = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+time = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

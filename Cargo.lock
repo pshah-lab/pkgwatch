@@ -1316,12 +1316,41 @@ dependencies = [
 ]
 
 [[package]]
+name = "pkgw-policy"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "pkgw-model",
+ "pkgw-sanitize",
+ "pkgw-versions",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "time",
+]
+
+[[package]]
 name = "pkgw-sanitize"
 version = "0.1.0"
 dependencies = [
  "proptest",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "pkgw-snapshot"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "pkgw-model",
+ "pkgw-sanitize",
+ "pkgw-store",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror",
 ]
 
 [[package]]

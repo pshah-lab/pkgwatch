@@ -1,0 +1,23 @@
+[package]
+name = "pkgw-snapshot"
+description = "Plane 3: file digests, TOCTOU guards and journaled snapshot/rollback"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+pkgw-model = { workspace = true }
+pkgw-sanitize = { workspace = true }
+pkgw-store = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

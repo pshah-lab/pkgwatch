@@ -13,7 +13,12 @@ use time::OffsetDateTime;
 
 pub use rusqlite;
 
-const MIGRATIONS: &[&str] = &[include_str!("../migrations/0001_init.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("../migrations/0001_init.sql"),
+    include_str!("../migrations/0002_snapshots.sql"),
+];
+/// Schema version this build migrates to.
+pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
 pub const DB_FILE: &str = "pkgwatch.db";
 
 #[derive(Debug, thiserror::Error)]
@@ -573,6 +578,188 @@ impl Store {
         })?;
         rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
     }
+
+    // ───────── plans, snapshots, apply journal (Phase 2) ─────────
+
+    /// `synchronous=FULL` while apply/rollback state is being written (STEP0 §3).
+    pub fn set_synchronous_full(&self, full: bool) -> Result<()> {
+        self.conn
+            .pragma_update(None, "synchronous", if full { "FULL" } else { "NORMAL" })?;
+        Ok(())
+    }
+
+    pub fn save_plan(
+        &self,
+        fingerprint: &str,
+        created_at: i64,
+        plan_json: &str,
+        expires_at: i64,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO plans(fingerprint, created_at, plan_json, expires_at) VALUES (?1,?2,?3,?4)",
+            params![fingerprint, created_at, plan_json, expires_at],
+        )?;
+        Ok(())
+    }
+
+    /// Insert a snapshot (state `prepared`) and its files in one transaction.
+    pub fn insert_snapshot(
+        &mut self,
+        id: &str,
+        plan_fingerprint: &str,
+        env_id: &str,
+        files: &[SnapshotFileRow],
+    ) -> Result<()> {
+        let now = now_ms();
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "INSERT INTO snapshots(id, plan_fingerprint, env_id, state, created_at, updated_at)
+             VALUES (?1, ?2, ?3, 'prepared', ?4, ?4)",
+            params![id, plan_fingerprint, env_id, now],
+        )?;
+        {
+            let mut st = tx.prepare(
+                "INSERT INTO snapshot_files(snapshot_id, ord, path, existed, sha256, mtime_ns, len, mode, blob_ref)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+            )?;
+            for (i, f) in files.iter().enumerate() {
+                st.execute(params![
+                    id,
+                    i as i64,
+                    f.path,
+                    f.existed,
+                    f.sha256,
+                    f.mtime_ns.map(|m| m.to_string()),
+                    f.len.map(|l| l as i64),
+                    f.mode.map(|m| m as i64),
+                    f.blob_ref,
+                ])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn snapshot_state(&self, id: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row("SELECT state FROM snapshots WHERE id = ?1", [id], |r| {
+                r.get(0)
+            })
+            .optional()?)
+    }
+
+    pub fn snapshot_plan(&self, id: &str) -> Result<Option<(String, String)>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT plan_fingerprint, env_id FROM snapshots WHERE id = ?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?)
+    }
+
+    pub fn snapshot_files(&self, id: &str) -> Result<Vec<SnapshotFileRow>> {
+        let mut st = self.conn.prepare(
+            "SELECT path, existed, sha256, mtime_ns, len, mode, blob_ref FROM snapshot_files
+             WHERE snapshot_id = ?1 ORDER BY ord",
+        )?;
+        let rows = st.query_map([id], |r| {
+            let mtime: Option<String> = r.get(3)?;
+            Ok(SnapshotFileRow {
+                path: r.get(0)?,
+                existed: r.get(1)?,
+                sha256: r.get(2)?,
+                mtime_ns: mtime.and_then(|m| m.parse().ok()),
+                len: r.get::<_, Option<i64>>(4)?.map(|l| l as u64),
+                mode: r.get::<_, Option<i64>>(5)?.map(|m| m as u32),
+                blob_ref: r.get(6)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn set_snapshot_state(&self, id: &str, state: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE snapshots SET state = ?1, updated_at = ?2 WHERE id = ?3",
+            params![state, now_ms(), id],
+        )?;
+        Ok(())
+    }
+
+    /// Append a journal entry (not done) and optionally move the snapshot to `new_state`, atomically.
+    pub fn journal_begin(
+        &mut self,
+        snapshot_id: &str,
+        op: &str,
+        detail_json: &str,
+        new_state: Option<&str>,
+    ) -> Result<i64> {
+        let tx = self.conn.transaction()?;
+        let seq: i64 = tx.query_row(
+            "SELECT COALESCE(MAX(seq), 0) + 1 FROM apply_journal WHERE snapshot_id = ?1",
+            [snapshot_id],
+            |r| r.get(0),
+        )?;
+        tx.execute(
+            "INSERT INTO apply_journal(snapshot_id, seq, op, detail_json, done) VALUES (?1,?2,?3,?4,0)",
+            params![snapshot_id, seq, op, detail_json],
+        )?;
+        if let Some(s) = new_state {
+            tx.execute(
+                "UPDATE snapshots SET state = ?1, updated_at = ?2 WHERE id = ?3",
+                params![s, now_ms(), snapshot_id],
+            )?;
+        }
+        tx.commit()?;
+        Ok(seq)
+    }
+
+    /// Mark every open journal entry of a snapshot done and set its final state, atomically.
+    pub fn journal_finish(&mut self, snapshot_id: &str, final_state: &str) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "UPDATE apply_journal SET done = 1 WHERE snapshot_id = ?1 AND done = 0",
+            [snapshot_id],
+        )?;
+        tx.execute(
+            "UPDATE snapshots SET state = ?1, updated_at = ?2 WHERE id = ?3",
+            params![final_state, now_ms(), snapshot_id],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Open journal entries `(snapshot_id, seq, op)`, oldest first: work a crashed process left behind.
+    pub fn open_journal_entries(&self) -> Result<Vec<(String, i64, String)>> {
+        let mut st = self.conn.prepare(
+            "SELECT snapshot_id, seq, op FROM apply_journal WHERE done = 0 ORDER BY snapshot_id, seq",
+        )?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Ids of snapshots currently in `state`.
+    pub fn snapshots_in_state(&self, state: &str) -> Result<Vec<String>> {
+        let mut st = self
+            .conn
+            .prepare("SELECT id FROM snapshots WHERE state = ?1 ORDER BY id")?;
+        let rows = st.query_map([state], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+}
+
+/// One row of `snapshot_files`. `path` is native bytes (see `pkgw_model::path::path_to_bytes`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SnapshotFileRow {
+    pub path: Vec<u8>,
+    pub existed: bool,
+    pub sha256: Option<String>,
+    pub mtime_ns: Option<i128>,
+    pub len: Option<u64>,
+    pub mode: Option<u32>,
+    pub blob_ref: Option<String>,
 }
 
 fn set_sync(

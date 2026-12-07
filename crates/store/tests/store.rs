@@ -7,10 +7,11 @@ fn migrates_fresh_db_and_reopens() {
     let state = dir.path().join("state");
     {
         let s = Store::open(&state).unwrap();
-        assert_eq!(s.schema_version().unwrap(), 1);
+        assert_eq!(s.schema_version().unwrap(), SCHEMA_VERSION);
     }
     let s = Store::open(&state).unwrap();
-    assert_eq!(s.schema_version().unwrap(), 1);
+    assert_eq!(s.schema_version().unwrap(), SCHEMA_VERSION);
+    assert_eq!(SCHEMA_VERSION, 2);
 }
 
 #[cfg(unix)]
