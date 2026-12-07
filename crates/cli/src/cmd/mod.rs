@@ -1,5 +1,8 @@
+mod apply;
 mod doctor;
 mod findings;
+mod plan;
+mod remctx;
 mod render;
 mod scan;
 mod sync;
@@ -15,6 +18,9 @@ pub fn run(cli: &Cli, out: &Out) -> Result<u8> {
         Command::Findings(a) => findings::run(a, out),
         Command::SyncDb(a) => sync::run(a, out),
         Command::Doctor => doctor::run(out),
+        Command::Plan(a) => plan::run(a, out),
+        Command::Apply(a) => apply::run_apply(a, out),
+        Command::Rollback(a) => apply::run_rollback(a, out),
     }
 }
 

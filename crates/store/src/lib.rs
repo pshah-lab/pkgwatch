@@ -748,6 +748,138 @@ impl Store {
         let rows = st.query_map([state], |r| r.get(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
+
+    /// A stored plan: `(created_at_ms, plan_json, expires_at_ms)`.
+    pub fn load_plan(&self, fingerprint: &str) -> Result<Option<(i64, String, i64)>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT created_at, plan_json, expires_at FROM plans WHERE fingerprint = ?1",
+                [fingerprint],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?)
+    }
+
+    /// Fingerprints of every stored plan (expired ones included: expiry is checked by policy so
+    /// the user gets "expired" rather than "no match").
+    pub fn plan_fingerprints(&self) -> Result<Vec<String>> {
+        let mut st = self
+            .conn
+            .prepare("SELECT fingerprint FROM plans ORDER BY created_at, fingerprint")?;
+        let rows = st.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Cached registry publish time (ms) of one release, if known. Never fetched here (D13).
+    pub fn release_time(
+        &self,
+        eco: Ecosystem,
+        normalized: &str,
+        version: &str,
+    ) -> Result<Option<i64>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT published_at FROM release_times WHERE ecosystem = ?1 AND normalized = ?2 AND version = ?3",
+                params![eco.osv_name(), normalized, version],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    // ───────── audit log (append-only, hash-chained) ─────────
+
+    /// Append one audit row and return its `seq`.
+    ///
+    /// `hash = SHA-256(prev_hash || canonical)`, where `canonical` is the compact JSON of
+    /// `{"actor","at","detail","event"}` with sorted keys (serde_json's default map is ordered), so
+    /// the timestamp, actor and event are chained too, not only `detail`. The first row's
+    /// `prev_hash` is 32 zero bytes. Rows can never be updated or deleted (triggers, 0001).
+    pub fn append_audit(
+        &mut self,
+        actor: &str,
+        event: &str,
+        detail: &serde_json::Value,
+    ) -> Result<i64> {
+        use sha2::Digest as _;
+        let tx = self.conn.transaction()?;
+        let prev: Vec<u8> = tx
+            .query_row(
+                "SELECT hash FROM audit_log ORDER BY seq DESC LIMIT 1",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or_else(|| vec![0u8; 32]);
+        let at = now_ms();
+        let detail_json = serde_json::to_string(detail)?;
+        let canonical = serde_json::to_string(&serde_json::json!({
+            "actor": actor, "at": at, "detail": detail, "event": event,
+        }))?;
+        let mut h = sha2::Sha256::new();
+        h.update(&prev);
+        h.update(canonical.as_bytes());
+        let hash = h.finalize().to_vec();
+        tx.execute(
+            "INSERT INTO audit_log(at, actor, event, detail_json, prev_hash, hash) VALUES (?1,?2,?3,?4,?5,?6)",
+            params![at, actor, event, detail_json, prev, hash],
+        )?;
+        let seq = tx.last_insert_rowid();
+        tx.commit()?;
+        Ok(seq)
+    }
+
+    /// Every audit row, oldest first.
+    pub fn audit_entries(&self) -> Result<Vec<AuditRow>> {
+        let mut st = self.conn.prepare(
+            "SELECT seq, at, actor, event, detail_json, prev_hash, hash FROM audit_log ORDER BY seq",
+        )?;
+        let rows = st.query_map([], |r| {
+            Ok(AuditRow {
+                seq: r.get(0)?,
+                at: r.get(1)?,
+                actor: r.get(2)?,
+                event: r.get(3)?,
+                detail_json: r.get(4)?,
+                prev_hash: r.get(5)?,
+                hash: r.get(6)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Recompute the hash chain. `Ok(None)` if intact, else the first broken `seq`.
+    pub fn verify_audit_chain(&self) -> Result<Option<i64>> {
+        use sha2::Digest as _;
+        let mut prev = vec![0u8; 32];
+        for row in self.audit_entries()? {
+            let detail: serde_json::Value = serde_json::from_str(&row.detail_json)?;
+            let canonical = serde_json::to_string(&serde_json::json!({
+                "actor": row.actor, "at": row.at, "detail": detail, "event": row.event,
+            }))?;
+            let mut h = sha2::Sha256::new();
+            h.update(&prev);
+            h.update(canonical.as_bytes());
+            if row.prev_hash != prev || h.finalize().as_slice() != row.hash.as_slice() {
+                return Ok(Some(row.seq));
+            }
+            prev = row.hash;
+        }
+        Ok(None)
+    }
+}
+
+/// One row of `audit_log`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AuditRow {
+    pub seq: i64,
+    pub at: i64,
+    pub actor: String,
+    pub event: String,
+    pub detail_json: String,
+    pub prev_hash: Vec<u8>,
+    pub hash: Vec<u8>,
 }
 
 /// One row of `snapshot_files`. `path` is native bytes (see `pkgw_model::path::path_to_bytes`).

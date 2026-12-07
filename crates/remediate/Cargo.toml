@@ -1,0 +1,27 @@
+[package]
+name = "pkgw-remediate"
+description = "Plane 4: escalation ladder, plan builder, apply/rollback flow and hardened package-manager runners"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+pkgw-model = { workspace = true }
+pkgw-sanitize = { workspace = true }
+pkgw-versions = { workspace = true }
+pkgw-policy = { workspace = true }
+pkgw-snapshot = { workspace = true }
+pkgw-store = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+toml = { workspace = true }
+time = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

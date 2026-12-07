@@ -1,5 +1,6 @@
-//! `pkgw` — headless CLI. Every command is read-only in this build (permission Level 0):
-//! `plan` / `apply` / `rollback` / `schedule` arrive in later phases.
+//! `pkgw` — headless CLI. Permission Level 0 (monitor) is the default: every command is
+//! read-only except `apply --confirm <fingerprint>` (and `rollback`), which mutate only the exact
+//! plan the user confirmed. `schedule` arrives in a later phase.
 
 mod cmd;
 mod output;
@@ -46,6 +47,35 @@ pub enum Command {
     SyncDb(SyncArgs),
     /// Read-only health check: state, feeds, detected managers, safety settings.
     Doctor,
+    /// Compute exact remediation commands/edits and a fingerprint (modifies nothing).
+    Plan(PlanArgs),
+    /// Apply a confirmed plan (snapshot first; automatic rollback on failure).
+    Apply(ApplyArgs),
+    /// Restore the files of a committed snapshot.
+    Rollback(RollbackArgs),
+}
+
+#[derive(clap::Args, Debug)]
+pub struct PlanArgs {
+    /// Plan findings at this tier or more urgent (0..2). Tier 0 is always reported as blocked.
+    #[arg(long, default_value_t = 2, value_parser = clap::value_parser!(u8).range(0..=2))]
+    pub tier: u8,
+}
+
+#[derive(clap::Args, Debug)]
+pub struct ApplyArgs {
+    /// Fingerprint printed by `pkgw plan` (full, or a unique prefix of at least 16 hex digits).
+    #[arg(long, value_name = "FINGERPRINT")]
+    pub confirm: String,
+    /// Run every check (gates, preflight, TOCTOU) but write nothing.
+    #[arg(long)]
+    pub dry_run: bool,
+}
+
+#[derive(clap::Args, Debug)]
+pub struct RollbackArgs {
+    /// Snapshot id printed by `pkgw apply`.
+    pub snapshot_id: String,
 }
 
 #[derive(clap::Args, Debug)]

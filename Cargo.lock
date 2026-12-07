@@ -1331,6 +1331,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "pkgw-remediate"
+version = "0.1.0"
+dependencies = [
+ "pkgw-model",
+ "pkgw-policy",
+ "pkgw-sanitize",
+ "pkgw-snapshot",
+ "pkgw-store",
+ "pkgw-versions",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "time",
+ "toml",
+]
+
+[[package]]
 name = "pkgw-sanitize"
 version = "0.1.0"
 dependencies = [
@@ -1361,6 +1379,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "thiserror",
  "time",
@@ -1387,7 +1406,10 @@ dependencies = [
  "pkgw-discovery",
  "pkgw-intel",
  "pkgw-model",
+ "pkgw-policy",
+ "pkgw-remediate",
  "pkgw-sanitize",
+ "pkgw-snapshot",
  "pkgw-store",
  "pkgw-versions",
  "serde",
