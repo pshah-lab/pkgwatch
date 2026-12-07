@@ -24,6 +24,15 @@ hits=$(grep -rn 'grant_for_online_run' crates --include='*.rs' \
 # 2b. plan.rs mints it exactly once (the online registry branch).
 n=$(grep -c 'grant_for_online_run' crates/cli/src/cmd/plan.rs || true)
 [ "$n" != "1" ] && report "plan.rs must mint NetCapability exactly once (found $n)" "$(grep -n grant_for_online_run crates/cli/src/cmd/plan.rs || true)"
+# 2b'. scan.rs (online OSV branch) and sync.rs (sync-db: KEV, EPSS and the offline OSV
+#      database download, Phase 3a) each mint it exactly once.
+for f in scan sync; do
+  n=$(grep -c 'grant_for_online_run' "crates/cli/src/cmd/$f.rs" || true)
+  [ "$n" != "1" ] && report "$f.rs must mint NetCapability exactly once (found $n)" "$(grep -n grant_for_online_run "crates/cli/src/cmd/$f.rs" || true)"
+done
+# 2d. The offline OSV bulk importer takes an Http; it never mints a capability or builds a client.
+hits=$(grep -nE 'grant_for_online_run|Http::new' crates/intel/src/osv/bulk.rs || true)
+[ -n "$hits" ] && report "osv bulk sync builds its own HTTP client" "$hits"
 # 2c. Registry modules never mint a capability or follow metadata URLs (they take an Http).
 hits=$(grep -rnE 'grant_for_online_run|Http::new' crates/intel/src/registry crates/cli/src/cmd/regfetch.rs crates/cli/src/cmd/remctx.rs || true)
 [ -n "$hits" ] && report "registry code builds its own HTTP client" "$hits"

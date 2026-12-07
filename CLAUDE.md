@@ -18,7 +18,9 @@ The design record is `STEP0.md` in the design repository. The rules below are th
    informational `CoverageGap`, not traversed.
 4. **A failure is never "clean".** If the network fails, OSV rejects a query, a version can't be parsed or the DB is missing in
    offline mode, the result is `VulnStatus::Unscanned{reason}`. `Clean` is constructed only on an OSV success path.
-   The store's CHECK constraints refuse to cache anything except `clean` or `affected`.
+   The store's CHECK constraints refuse to cache anything except `clean` or `affected`. Offline, an ecosystem
+   counts as synced only if its `sync_state` row (`osv:npm`, `osv:PyPI`) exists; that row is written in the same
+   transaction as the bulk import (`intel::osv::bulk`), so a failed sync leaves the previous DB untouched.
 5. **Private packages never leave the machine.** Only `RegistryOrigin::Public`/`Unknown` are sent to OSV
    (`may_query_osv`). git, path, file:, link: and non-default registries count as private. URL credentials are stripped
    before a host is ever recorded.
@@ -67,4 +69,5 @@ no exec) · `store` (rusqlite, migrations in `crates/store/migrations`) · `inte
 - The JSON envelope (`schema_version: 1`) is a public contract. A field change is a schema bump.
 - Flattened serde enums share one JSON object with their parent, so field names must not collide
   (see `crates/model/tests/serde_shape.rs`).
-- Environment overrides for tests: `PKGW_STATE_DIR`, `PKGW_OSV_URL`, `PKGW_KEV_URL`, `PKGW_EPSS_URL`.
+- Environment overrides for tests: `PKGW_STATE_DIR`, `PKGW_OSV_URL`, `PKGW_OSV_DATA_URL` (OSV bulk export),
+  `PKGW_KEV_URL`, `PKGW_EPSS_URL`.

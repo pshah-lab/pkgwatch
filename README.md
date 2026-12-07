@@ -39,8 +39,9 @@ Signals are never multiplied together, and a missing signal never raises a tier.
 pkgw scan                       # your home directory + global installs
 pkgw scan --root ~/code/app     # only one project tree (plus globals; add --no-globals to skip them)
 pkgw scan --json                # versioned JSON envelope on stdout
-pkgw sync-db                    # refresh KEV + EPSS caches
-pkgw scan --offline             # no network; uses only data already cached locally
+pkgw sync-db                    # refresh KEV + EPSS and the offline OSV database (npm, PyPI)
+pkgw sync-db --osv-only         # only the OSV database (incremental after the first run; --osv-full re-downloads)
+pkgw scan --offline             # no network; matches against the synced OSV database
 pkgw findings --tier 1          # re-show the last scan's findings at T0–T1
 pkgw doctor                     # read-only health check
 ```
@@ -59,8 +60,14 @@ pkgw doctor                     # read-only health check
 
 State lives in your platform state directory (`$XDG_STATE_HOME/pkgwatch`, `~/Library/Application Support/pkgwatch`,
 `%LOCALAPPDATA%\pkgwatch`), or `PKGW_STATE_DIR`. The directory is mode 0700 and the database 0600. The only
-network endpoints are `api.osv.dev`, the CISA KEV feed and the EPSS feed. Each can be overridden with
-`PKGW_OSV_URL`, `PKGW_KEV_URL` and `PKGW_EPSS_URL`.
+network endpoints are `api.osv.dev`, the OSV bulk export (`storage.googleapis.com/osv-vulnerabilities`, used by
+`sync-db`), the CISA KEV feed and the EPSS feed. Each can be overridden with `PKGW_OSV_URL`, `PKGW_OSV_DATA_URL`,
+`PKGW_KEV_URL` and `PKGW_EPSS_URL`.
+
+The offline OSV database is the full npm and PyPI export (roughly 220 MB and 40 MB of zip downloads on the
+first sync; later syncs fetch only changed records). An ecosystem that was never synced stays `UNSCANNED` in
+`scan --offline`; scan output shows each database's age (`offline_db` in JSON) and warns when it is older
+than 7 days.
 
 ## Install
 

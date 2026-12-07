@@ -112,9 +112,22 @@ impl Http {
     }
 
     pub async fn get_bytes(&self, url: &str, limit: usize) -> Result<Vec<u8>, NetError> {
-        let resp = self
-            .client
-            .get(url)
+        self.get_bytes_within(url, limit, None).await
+    }
+
+    /// Like [`Http::get_bytes`], with a per-request total timeout replacing the client's default
+    /// (large bulk downloads).
+    pub async fn get_bytes_within(
+        &self,
+        url: &str,
+        limit: usize,
+        timeout: Option<Duration>,
+    ) -> Result<Vec<u8>, NetError> {
+        let mut req = self.client.get(url);
+        if let Some(t) = timeout {
+            req = req.timeout(t);
+        }
+        let resp = req
             .send()
             .await
             .map_err(|e| NetError::Transport(e.to_string()))?;
@@ -123,7 +136,50 @@ impl Http {
         if status != 200 {
             return Err(NetError::Status { status });
         }
+        if resp.content_length().is_some_and(|n| n > limit as u64) {
+            return Err(NetError::TooLarge { limit });
+        }
         Self::read_capped(resp, limit).await
+    }
+
+    /// GET several URLs with at most `concurrency` requests in flight; results are index-aligned.
+    pub async fn get_many(
+        &self,
+        urls: &[String],
+        limit: usize,
+        concurrency: usize,
+    ) -> Vec<Result<Vec<u8>, NetError>> {
+        let mut out: Vec<Option<Result<Vec<u8>, NetError>>> =
+            (0..urls.len()).map(|_| None).collect();
+        let mut set = tokio::task::JoinSet::new();
+        let mut next = 0;
+        while next < urls.len() || !set.is_empty() {
+            while next < urls.len() && set.len() < concurrency.max(1) {
+                let http = Http {
+                    client: self.client.clone(),
+                    cfg: self.cfg.clone(),
+                };
+                let url = urls[next].clone();
+                let i = next;
+                set.spawn(async move { (i, http.get_bytes(&url, limit).await) });
+                next += 1;
+            }
+            match set.join_next().await {
+                Some(Ok((i, r))) => out[i] = Some(r),
+                Some(Err(e)) => {
+                    // A panicked/cancelled task: fail every unresolved slot rather than guess.
+                    for slot in out.iter_mut().filter(|s| s.is_none()) {
+                        *slot = Some(Err(NetError::Transport(format!("task failed: {e}"))));
+                    }
+                    set.abort_all();
+                    break;
+                }
+                None => break,
+            }
+        }
+        out.into_iter()
+            .map(|o| o.unwrap_or_else(|| Err(NetError::Transport("request not completed".into()))))
+            .collect()
     }
 }
 

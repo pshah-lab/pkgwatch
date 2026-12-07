@@ -65,6 +65,8 @@ pub struct AffectedPackage {
 }
 
 impl Advisory {
+    /// `MAL` is the OSV id prefix of the OpenSSF Malicious Packages repository
+    /// (https://ossf.github.io/osv-schema/, id prefix list).
     pub fn is_malware(&self) -> bool {
         self.id.starts_with("MAL-") || self.aliases.iter().any(|a| a.starts_with("MAL-"))
     }

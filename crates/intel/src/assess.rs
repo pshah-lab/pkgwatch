@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use pkgw_model::*;
-use pkgw_store::{Store, StoreError, ms_to_time, time_to_ms};
+use pkgw_store::{Store, StoreError, ms_to_time, osv_feed, time_to_ms};
 use pkgw_versions::{Version, fixed_version_for, is_affected};
 use time::OffsetDateTime;
 
@@ -42,25 +42,20 @@ struct Assessor<'s, 'm> {
 }
 
 impl Assessor<'_, '_> {
-    fn source(&self) -> Result<IntelSource, StoreError> {
+    /// The intelligence source that vouches for a CLEAN verdict in this ecosystem. Offline, that
+    /// is the ecosystem's last successful bulk sync (`db_as_of`); a never-synced ecosystem never
+    /// gets here (its packages are UNSCANNED{OfflineNoData}).
+    fn source(&self, eco: Ecosystem) -> Result<IntelSource, StoreError> {
         Ok(match self.mode {
             Mode::Online { .. } => IntelSource::OsvOnline { as_of: self.now },
-            Mode::Offline => {
-                let oldest = [Ecosystem::Npm, Ecosystem::PyPI]
-                    .iter()
-                    .filter_map(|e| {
-                        self.store
-                            .sync_state(&format!("osv:{}", e.osv_name()))
-                            .ok()
-                            .flatten()
-                    })
-                    .filter_map(|s| s.last_success)
-                    .min()
-                    .unwrap_or(0);
-                IntelSource::OsvOffline {
-                    db_as_of: ms_to_time(oldest),
-                }
-            }
+            Mode::Offline => IntelSource::OsvOffline {
+                db_as_of: ms_to_time(
+                    self.store
+                        .sync_state(&osv_feed(eco))?
+                        .and_then(|s| s.last_success)
+                        .unwrap_or(0),
+                ),
+            },
         })
     }
 
@@ -153,18 +148,22 @@ impl Assessor<'_, '_> {
             Mode::Offline => {
                 let mut out = Vec::with_capacity(keys.len());
                 for k in keys {
-                    if self
-                        .store
-                        .sync_state(&format!("osv:{}", k.ecosystem.osv_name()))?
-                        .is_none()
-                    {
+                    // Only a completed bulk sync writes this row (in the same transaction as
+                    // the records), so its presence means the ecosystem's DB is complete.
+                    if self.store.sync_state(&osv_feed(k.ecosystem))?.is_none() {
                         out.push(Err(UnscannedReason::OfflineNoData));
                         continue;
                     }
                     let mut hits = Vec::new();
                     let mut bad_version = false;
+                    let mut unreadable = false;
                     for id in self.store.advisory_ids_for_package(k.ecosystem, &k.name)? {
-                        let Some(adv) = self.load(&id)? else { continue };
+                        let Some(adv) = self.load(&id)? else {
+                            // Indexed for this package but unparseable: the DB cannot vouch
+                            // for this package, so it must not read as clean.
+                            unreadable = true;
+                            continue;
+                        };
                         if adv.withdrawn {
                             continue;
                         }
@@ -181,7 +180,9 @@ impl Assessor<'_, '_> {
                             hits.push((id, modified));
                         }
                     }
-                    out.push(if bad_version && hits.is_empty() {
+                    out.push(if unreadable && hits.is_empty() {
+                        Err(UnscannedReason::OfflineNoData)
+                    } else if bad_version && hits.is_empty() {
                         Err(UnscannedReason::UnparseableVersion)
                     } else {
                         Ok(hits)
@@ -418,7 +419,10 @@ pub async fn assess(
         .collect();
     a.refresh(&refs).await?;
     let by_key: HashMap<&QueryKey, &QueryOutcome> = unique.iter().zip(outcomes.iter()).collect();
-    let source = a.source()?;
+    let mut sources: HashMap<Ecosystem, IntelSource> = HashMap::new();
+    for eco in [Ecosystem::Npm, Ecosystem::PyPI] {
+        sources.insert(eco, a.source(eco)?);
+    }
 
     // 4. per package: status + grouped findings (fix candidates collected for chain check)
     struct Pending {
@@ -463,7 +467,7 @@ pub async fn assess(
             out.statuses.push((
                 *row,
                 VulnStatus::Clean {
-                    source: source.clone(),
+                    source: sources[&key.ecosystem].clone(),
                 },
             ));
             continue;

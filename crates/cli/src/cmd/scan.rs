@@ -67,6 +67,9 @@ struct ScanData<'a> {
     environments: &'a [Environment],
     #[serde(skip_serializing_if = "Option::is_none")]
     incident_checklist: Option<&'static [&'static str]>,
+    /// Offline scans only (additive): the offline OSV database each verdict came from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    offline_db: Option<Vec<super::OsvDbStatus>>,
 }
 
 pub fn run(a: &ScanArgs, out: &Out) -> Result<u8> {
@@ -132,9 +135,31 @@ pub fn run(a: &ScanArgs, out: &Out) -> Result<u8> {
     };
     warnings.extend(assessment.warnings.iter().cloned());
     super::feed_warnings(&store, &mut warnings)?;
-    if a.offline {
-        warnings.push("offline mode: the full offline OSV database (`sync-db` for OSV) arrives in Phase 3; packages are UNSCANNED unless their ecosystem was synced.".into());
-    }
+    let offline_db = if a.offline {
+        let db = super::osv_db_status(&store)?;
+        for d in &db {
+            let used = rows.iter().any(|(_, p)| {
+                p.key.ecosystem.osv_name() == d.ecosystem && p.origin.may_query_osv()
+            });
+            if !used {
+                continue;
+            }
+            match (d.synced, d.age_days) {
+                (false, _) => warnings.push(format!(
+                    "offline mode: the {} OSV database has never been synced, so its packages are UNSCANNED. Run `pkgw sync-db`.",
+                    d.ecosystem
+                )),
+                (true, Some(age)) if d.stale => warnings.push(format!(
+                    "offline mode: the {} OSV database is {age} days old; newer advisories are missing. Run `pkgw sync-db`.",
+                    d.ecosystem
+                )),
+                _ => {}
+            }
+        }
+        Some(db)
+    } else {
+        None
+    };
 
     let status_refs: Vec<(i64, &VulnStatus)> =
         assessment.statuses.iter().map(|(r, s)| (*r, s)).collect();
@@ -239,6 +264,7 @@ pub fn run(a: &ScanArgs, out: &Out) -> Result<u8> {
             coverage_gaps: &report.gaps,
             environments: &report.environments,
             incident_checklist: has_malware.then_some(INCIDENT_CHECKLIST),
+            offline_db,
         };
         out.emit_json("scan", data, &warnings)?;
     } else {
@@ -257,6 +283,21 @@ pub fn run(a: &ScanArgs, out: &Out) -> Result<u8> {
             summary.findings_by_tier["2"],
             summary.findings_by_tier["3"]
         ));
+        if let Some(db) = &offline_db {
+            let parts: Vec<String> = db
+                .iter()
+                .map(|d| match (&d.db_as_of, d.age_days) {
+                    (Some(t), Some(age)) => format!(
+                        "{} as of {} ({age} day(s) old)",
+                        d.ecosystem,
+                        t.format(&time::format_description::well_known::Rfc3339)
+                            .unwrap_or_default()
+                    ),
+                    _ => format!("{} not synced", d.ecosystem),
+                })
+                .collect();
+            out.line(&format!("Offline OSV database: {}.", parts.join(", ")));
+        }
         let mut reasons: Vec<String> = Vec::new();
         for u in &unscanned {
             let r = match u.reason {
@@ -266,7 +307,10 @@ pub fn run(a: &ScanArgs, out: &Out) -> Result<u8> {
                 UnscannedReason::OsvRejected { http_status } => {
                     format!("OSV rejected the query (HTTP {http_status})")
                 }
-                UnscannedReason::OfflineNoData => "no offline database for this ecosystem".into(),
+                UnscannedReason::OfflineNoData => {
+                    "no complete offline OSV database for this ecosystem (run `pkgw sync-db`)"
+                        .into()
+                }
                 _ => continue,
             };
             if !reasons.contains(&r) {

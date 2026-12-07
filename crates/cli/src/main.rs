@@ -44,7 +44,7 @@ pub enum Command {
     Scan(ScanArgs),
     /// Show findings from the most recent scan.
     Findings(FindingsArgs),
-    /// Update local KEV and EPSS caches (network).
+    /// Update the local KEV/EPSS caches and the offline OSV database for npm and PyPI (network).
     SyncDb(SyncArgs),
     /// Read-only health check: state, feeds, detected managers, safety settings.
     Doctor,
@@ -136,11 +136,17 @@ pub struct FindingsArgs {
 #[derive(clap::Args, Debug)]
 pub struct SyncArgs {
     /// Only refresh KEV.
-    #[arg(long, conflicts_with = "epss_only")]
+    #[arg(long, conflicts_with_all = ["epss_only", "osv_only"])]
     pub kev_only: bool,
     /// Only refresh EPSS.
-    #[arg(long)]
+    #[arg(long, conflicts_with = "osv_only")]
     pub epss_only: bool,
+    /// Only refresh the offline OSV database (npm and PyPI).
+    #[arg(long)]
+    pub osv_only: bool,
+    /// Re-download the full OSV export instead of syncing incrementally.
+    #[arg(long)]
+    pub osv_full: bool,
 }
 
 fn main() -> ExitCode {

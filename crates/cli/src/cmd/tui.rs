@@ -88,6 +88,14 @@ impl Host for CliHost {
                 model_version: st.and_then(|s| s.model_version),
             });
         }
+        for feed in ["osv:npm", "osv:PyPI"] {
+            let st = store.sync_state(feed)?;
+            d.feeds.push(FeedInfo {
+                name: format!("OSV {} (offline)", &feed[4..]),
+                last_success: st.as_ref().and_then(|s| s.last_success),
+                model_version: None,
+            });
+        }
         super::feed_warnings(&store, &mut d.warnings)?;
         d.audit_broken_at = store.verify_audit_chain()?;
         d.audit = store

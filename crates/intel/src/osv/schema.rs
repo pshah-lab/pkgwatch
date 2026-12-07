@@ -1,5 +1,12 @@
 //! OSV record → [`Advisory`]. Only `affected[]` entries for supported ecosystems are kept;
 //! ids are validated before they are ever used in a URL or a DB key.
+//!
+//! Fields relied on (OSV schema, https://ossf.github.io/osv-schema/, checked 2026-12-07 at
+//! v1.9.3): `id` (`<DB>-<ENTRYID>`, charset `^[a-zA-Z0-9:_.-]+$`), `modified` (RFC 3339 UTC),
+//! `withdrawn` (absent = not withdrawn), `aliases`, `affected[].package.{ecosystem,name}`
+//! (`npm`, `PyPI`; PyPI names are PEP 503-normalized), `affected[].ranges[].{type,events}`
+//! (`SEMVER`/`ECOSYSTEM`/`GIT`; `introduced`/`fixed`/`last_affected`/`limit`, `"0"` = before
+//! everything) and `affected[].versions` (affected if listed or inside any range).
 
 use pkgw_model::*;
 use pkgw_versions::{Event, OsvRange, RangeType};

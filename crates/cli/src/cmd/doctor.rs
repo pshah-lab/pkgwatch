@@ -94,6 +94,22 @@ pub fn run(out: &Out) -> Result<u8> {
                 detail,
             });
         }
+        // The offline OSV database is optional (online scans don't need it): never synced is
+        // fine, a stale one is not.
+        for d in super::osv_db_status(s)? {
+            checks.push(Check {
+                name: if d.ecosystem == "npm" {
+                    "feed:osv:npm"
+                } else {
+                    "feed:osv:PyPI"
+                },
+                ok: !d.stale,
+                detail: match d.age_days {
+                    Some(age) => format!("offline database synced {age} day(s) ago"),
+                    None => "offline database not synced (only `scan --offline` needs it)".into(),
+                },
+            });
+        }
         match s.latest_finished_scan()? {
             Some(sc) => checks.push(Check {
                 name: "last_scan",

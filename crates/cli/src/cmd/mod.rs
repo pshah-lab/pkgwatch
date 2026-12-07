@@ -56,3 +56,35 @@ pub(crate) fn feed_warnings(store: &pkgw_store::Store, warnings: &mut Vec<String
     }
     Ok(())
 }
+
+/// State of one ecosystem's offline OSV database (`scan --offline` JSON: `offline_db`).
+#[derive(serde::Serialize)]
+pub(crate) struct OsvDbStatus {
+    pub ecosystem: &'static str,
+    /// A full sync completed at least once (only then can offline verdicts be CLEAN).
+    pub synced: bool,
+    /// Time of the last successful sync.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub db_as_of: Option<time::OffsetDateTime>,
+    pub age_days: Option<i64>,
+    /// Older than 7 days.
+    pub stale: bool,
+}
+
+pub(crate) fn osv_db_status(store: &pkgw_store::Store) -> Result<Vec<OsvDbStatus>> {
+    let now = pkgw_store::now_ms();
+    let mut out = Vec::new();
+    for eco in [pkgw_model::Ecosystem::Npm, pkgw_model::Ecosystem::PyPI] {
+        let last = store
+            .sync_state(&pkgw_store::osv_feed(eco))?
+            .and_then(|s| s.last_success);
+        out.push(OsvDbStatus {
+            ecosystem: eco.osv_name(),
+            synced: last.is_some(),
+            db_as_of: last.map(pkgw_store::ms_to_time),
+            age_days: last.map(|t| (now - t).max(0) / 86_400_000),
+            stale: last.is_some_and(|t| now - t > STALE_FEED_MS),
+        });
+    }
+    Ok(out)
+}

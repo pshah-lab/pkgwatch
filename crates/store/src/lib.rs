@@ -34,6 +34,10 @@ pub enum StoreError {
     InsecurePermissions { path: PathBuf, mode: u32 },
     #[error("database schema version {found} is newer than this build supports ({supported})")]
     TooNew { found: i64, supported: i64 },
+    /// A stored advisory could not be decoded. Never mapped to "not found": a record that
+    /// cannot be read must not let a package read as clean.
+    #[error("stored advisory {id} is corrupt: {detail}")]
+    CorruptAdvisory { id: String, detail: String },
 }
 
 pub type Result<T> = std::result::Result<T, StoreError>;
@@ -73,8 +77,137 @@ pub struct CachedQuery {
 #[derive(Debug, Clone)]
 pub struct SyncState {
     pub last_success: Option<i64>,
+    /// OSV feeds: RFC 3339 `modified` of the newest record imported (incremental-sync cursor).
+    pub cursor: Option<String>,
     pub model_version: Option<String>,
     pub detail: Option<String>,
+}
+
+/// Upper bound for one decompressed advisory (OSV records are a few KiB; this is a bomb guard).
+pub const MAX_ADVISORY_BYTES: usize = 8 * 1024 * 1024;
+/// zstd level for stored records: a good ratio on JSON at modest CPU cost.
+const ZSTD_LEVEL: i32 = 9;
+
+/// Sync-state feed name for an ecosystem's offline OSV database (`osv:npm`, `osv:PyPI`).
+pub fn osv_feed(eco: Ecosystem) -> String {
+    format!("osv:{}", eco.osv_name())
+}
+
+/// Counts written by an offline-DB import.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ImportCounts {
+    pub upserted: usize,
+    /// Records already present with a newer `modified` (for example fetched from the API).
+    pub kept_newer: usize,
+    /// Bulk records dropped because the full export no longer contains them.
+    pub removed: usize,
+}
+
+/// One ecosystem's offline-DB import, inside a single SQLite transaction. Nothing is visible
+/// until [`OsvImport::commit`]; dropping it (an error, a failed download) rolls everything back,
+/// so the previous database and its `sync_state` stay intact.
+pub struct OsvImport<'a> {
+    tx: rusqlite::Transaction<'a>,
+    eco: Ecosystem,
+    seen: std::collections::HashSet<String>,
+    counts: ImportCounts,
+}
+
+impl OsvImport<'_> {
+    /// Insert or replace one validated record. `raw_json` is stored zstd-compressed (D4).
+    /// A stored copy with a newer `modified` wins.
+    pub fn put(&mut self, adv: &Advisory, raw_json: &[u8]) -> Result<()> {
+        self.seen.insert(adv.id.clone());
+        let new_ms = time_to_ms(adv.modified);
+        let have: Option<i64> = self
+            .tx
+            .query_row(
+                "SELECT modified FROM advisories WHERE id = ?1",
+                [&adv.id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if have.is_some_and(|h| h > new_ms) {
+            self.counts.kept_newer += 1;
+            return Ok(());
+        }
+        let packed = zstd::bulk::compress(raw_json, ZSTD_LEVEL)?;
+        write_advisory(&self.tx, adv, "zstd", &packed, "gcs")?;
+        self.counts.upserted += 1;
+        Ok(())
+    }
+
+    /// Full sync only: drop bulk (`gcs`) records of this ecosystem that the export no longer has.
+    pub fn retain_only_seen(&mut self) -> Result<()> {
+        let ids: Vec<String> = {
+            let mut st = self.tx.prepare(
+                "SELECT DISTINCT a.id FROM advisories a JOIN advisory_affected f ON f.advisory_id = a.id
+                 WHERE a.source = 'gcs' AND f.ecosystem = ?1",
+            )?;
+            st.query_map([self.eco.osv_name()], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?
+        };
+        for id in ids.iter().filter(|i| !self.seen.contains(*i)) {
+            self.tx
+                .execute("DELETE FROM advisories WHERE id = ?1", [id])?;
+            self.counts.removed += 1;
+        }
+        Ok(())
+    }
+
+    /// Record success and make the import visible atomically.
+    pub fn commit(self, cursor: Option<&str>, detail: &str) -> Result<ImportCounts> {
+        self.tx.execute(
+            "INSERT INTO sync_state(feed, last_success, cursor, detail) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(feed) DO UPDATE SET last_success = excluded.last_success,
+               cursor = excluded.cursor, detail = excluded.detail",
+            params![osv_feed(self.eco), now_ms(), cursor, detail],
+        )?;
+        self.tx.commit()?;
+        Ok(self.counts)
+    }
+}
+
+fn write_advisory(
+    tx: &rusqlite::Transaction<'_>,
+    adv: &Advisory,
+    codec: &str,
+    raw: &[u8],
+    source: &str,
+) -> rusqlite::Result<()> {
+    // ON DELETE CASCADE removes the old alias/affected rows.
+    tx.execute("DELETE FROM advisories WHERE id = ?1", [&adv.id])?;
+    tx.execute(
+        "INSERT INTO advisories(id, modified, withdrawn, is_malware, codec, raw, fetched_at, source)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            adv.id,
+            time_to_ms(adv.modified),
+            adv.withdrawn as i64,
+            adv.is_malware() as i64,
+            codec,
+            raw,
+            now_ms(),
+            source
+        ],
+    )?;
+    for a in &adv.aliases {
+        tx.execute(
+            "INSERT OR IGNORE INTO advisory_aliases(advisory_id, alias) VALUES (?1, ?2)",
+            params![adv.id, a],
+        )?;
+    }
+    for af in &adv.affected {
+        tx.execute(
+            "INSERT INTO advisory_affected(advisory_id, ecosystem, normalized) VALUES (?1, ?2, ?3)",
+            params![
+                adv.id,
+                af.ecosystem.osv_name(),
+                af.normalized.expose_for_logic()
+            ],
+        )?;
+    }
+    Ok(())
 }
 
 #[cfg(unix)]
@@ -340,46 +473,48 @@ impl Store {
     /// Insert or replace one OSV record (raw JSON as fetched).
     pub fn upsert_advisory(&mut self, adv: &Advisory, raw_json: &str, source: &str) -> Result<()> {
         let tx = self.conn.transaction()?;
-        tx.execute("DELETE FROM advisories WHERE id = ?1", [&adv.id])?;
-        tx.execute(
-            "INSERT INTO advisories(id, modified, withdrawn, is_malware, codec, raw, fetched_at, source)
-             VALUES (?1, ?2, ?3, ?4, 'json', ?5, ?6, ?7)",
-            params![
-                adv.id,
-                time_to_ms(adv.modified),
-                adv.withdrawn as i64,
-                adv.is_malware() as i64,
-                raw_json.as_bytes(),
-                now_ms(),
-                source
-            ],
-        )?;
-        for a in &adv.aliases {
-            tx.execute(
-                "INSERT OR IGNORE INTO advisory_aliases(advisory_id, alias) VALUES (?1, ?2)",
-                params![adv.id, a],
-            )?;
-        }
-        for af in &adv.affected {
-            tx.execute(
-                "INSERT INTO advisory_affected(advisory_id, ecosystem, normalized) VALUES (?1, ?2, ?3)",
-                params![adv.id, af.ecosystem.osv_name(), af.normalized.expose_for_logic()],
-            )?;
-        }
+        write_advisory(&tx, adv, "json", raw_json.as_bytes(), source)?;
         tx.commit()?;
         Ok(())
     }
 
+    /// The stored OSV JSON of one record, whatever its codec. A record that cannot be decoded is
+    /// an error, never `None`.
     pub fn advisory_raw(&self, id: &str) -> Result<Option<String>> {
-        let raw: Option<Vec<u8>> = self
+        let row: Option<(String, Vec<u8>)> = self
             .conn
             .query_row(
-                "SELECT raw FROM advisories WHERE id = ?1 AND codec = 'json'",
+                "SELECT codec, raw FROM advisories WHERE id = ?1",
                 [id],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?;
-        Ok(raw.map(|b| String::from_utf8_lossy(&b).into_owned()))
+        let corrupt = |detail: String| StoreError::CorruptAdvisory {
+            id: id.to_owned(),
+            detail,
+        };
+        Ok(match row {
+            None => None,
+            Some((codec, b)) => {
+                let bytes = match codec.as_str() {
+                    "json" => b,
+                    "zstd" => zstd::bulk::decompress(&b, MAX_ADVISORY_BYTES)
+                        .map_err(|e| corrupt(e.to_string()))?,
+                    other => return Err(corrupt(format!("unknown codec {other}"))),
+                };
+                Some(String::from_utf8(bytes).map_err(|_| corrupt("not UTF-8".into()))?)
+            }
+        })
+    }
+
+    /// Start importing bulk OSV records for one ecosystem (see [`OsvImport`]).
+    pub fn begin_osv_import(&mut self, eco: Ecosystem) -> Result<OsvImport<'_>> {
+        Ok(OsvImport {
+            tx: self.conn.transaction()?,
+            eco,
+            seen: Default::default(),
+            counts: ImportCounts::default(),
+        })
     }
 
     /// Ids of every cached advisory that names this package.
@@ -526,13 +661,14 @@ impl Store {
         Ok(self
             .conn
             .query_row(
-                "SELECT last_success, model_version, detail FROM sync_state WHERE feed = ?1",
+                "SELECT last_success, cursor, model_version, detail FROM sync_state WHERE feed = ?1",
                 [feed],
                 |r| {
                     Ok(SyncState {
                         last_success: r.get(0)?,
-                        model_version: r.get(1)?,
-                        detail: r.get(2)?,
+                        cursor: r.get(1)?,
+                        model_version: r.get(2)?,
+                        detail: r.get(3)?,
                     })
                 },
             )

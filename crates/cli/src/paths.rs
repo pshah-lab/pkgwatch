@@ -40,6 +40,14 @@ pub fn epss_url() -> String {
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| pkgw_intel::feeds::DEFAULT_EPSS_URL.into())
 }
+/// Offline OSV database export (the `osv-vulnerabilities` bucket over HTTPS, or a mirror of its
+/// `<ECOSYSTEM>/all.zip`, `<ECOSYSTEM>/modified_id.csv` and `<ECOSYSTEM>/<ID>.json` layout).
+pub fn osv_data_url() -> String {
+    std::env::var("PKGW_OSV_DATA_URL")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| pkgw_intel::osv::bulk::DEFAULT_OSV_DATA_URL.into())
+}
 /// Registry metadata endpoints (D13). Tests point these at local mock servers. Values with
 /// credentials, a query or a fragment are refused by `RegistryClient::new`.
 pub fn npm_registry_url() -> Option<String> {
