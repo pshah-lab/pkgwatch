@@ -1,0 +1,270 @@
+# Tag-triggered release. The FILE NAME is part of the npm and PyPI Trusted Publishing configuration:
+# do not rename it without updating both registries.
+#
+# One-time repository setup (not automatable from here):
+#   * Environments `npm` and `pypi`, each with required reviewers. The publish jobs wait for approval.
+#   * npm: configure Trusted Publishing for `pkgwatch` and each `@pkgwatch/cli-*` package
+#     (workflow: release.yml, environment: npm). No NPM_TOKEN is used.
+#   * PyPI: add a Trusted Publisher for `pkgwatch` (workflow: release.yml, environment: pypi).
+#   * Optional Windows signing: vars SIGNPATH_ORGANIZATION_ID, SIGNPATH_PROJECT_SLUG,
+#     SIGNPATH_POLICY_SLUG, SIGNPATH_ARTIFACT_CONFIG_SLUG + secret SIGNPATH_API_TOKEN.
+#   * Optional macOS signing/notarization: var APPLE_SIGNING=1 + secrets APPLE_CERT_P12_BASE64,
+#     APPLE_CERT_PASSWORD, APPLE_SIGNING_IDENTITY, APPLE_TEAM_ID, APPLE_ID, APPLE_APP_PASSWORD.
+name: release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+
+permissions: {}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: v
+        name: Tag must match the workspace version
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME#v}"
+          ver=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          [ "$tag" = "$ver" ] || { echo "tag v$tag != Cargo.toml $ver"; exit 1; }
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+      - run: rustup toolchain install
+      - run: sudo apt-get update -q && sudo apt-get install -y -q strace
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: ./scripts/check-invariants.sh
+      - run: PKGW_REQUIRE_STRACE=1 cargo test --workspace --locked
+
+  build:
+    needs: verify
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-musl,  os: ubuntu-24.04,     exe: pkgw }
+          - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm, exe: pkgw }
+          - { target: x86_64-apple-darwin,        os: macos-latest,     exe: pkgw }
+          - { target: aarch64-apple-darwin,       os: macos-latest,     exe: pkgw }
+          - { target: x86_64-pc-windows-msvc,     os: windows-latest,   exe: pkgw.exe }
+          - { target: aarch64-pc-windows-msvc,    os: windows-11-arm,   exe: pkgw.exe }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install && rustup target add ${{ matrix.target }}
+      - if: contains(matrix.target, 'linux-musl')
+        run: sudo apt-get update -q && sudo apt-get install -y -q musl-tools
+      - name: Build from a clean target dir (no cache for release artifacts)
+        shell: bash
+        run: cargo build --release --locked -p pkgwatch --target ${{ matrix.target }}
+      - name: Smoke test (native targets only)
+        if: matrix.target != 'x86_64-apple-darwin'
+        shell: bash
+        run: |
+          set -euo pipefail
+          b="target/${{ matrix.target }}/release/${{ matrix.exe }}"
+          "$b" --version
+          PKGW_STATE_DIR="$RUNNER_TEMP/state" "$b" doctor --json > /dev/null
+      - name: Static linkage check
+        if: contains(matrix.target, 'linux-musl')
+        run: |
+          file "target/${{ matrix.target }}/release/pkgw" | tee /dev/stderr | grep -qE 'static(-pie)? linked'
+      - name: macOS codesign + notarize (optional)
+        if: runner.os == 'macOS' && vars.APPLE_SIGNING == '1'
+        env:
+          P12: ${{ secrets.APPLE_CERT_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
+          IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          kc="$RUNNER_TEMP/signing.keychain-db"; kcpw="$(openssl rand -hex 16)"
+          echo "$P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$kcpw" "$kc"
+          security set-keychain-settings -lut 900 "$kc"
+          security unlock-keychain -p "$kcpw" "$kc"
+          security import "$RUNNER_TEMP/cert.p12" -k "$kc" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -k "$kcpw" "$kc" > /dev/null
+          security list-keychains -d user -s "$kc"
+          b="target/${{ matrix.target }}/release/pkgw"
+          codesign --force --timestamp --options runtime --sign "$IDENTITY" "$b"
+          ditto -c -k "$b" "$RUNNER_TEMP/pkgw.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/pkgw.zip" --apple-id "$APPLE_ID" \
+            --team-id "$TEAM_ID" --password "$APP_PASSWORD" --wait
+          rm -f "$RUNNER_TEMP/cert.p12"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bin-${{ matrix.target }}
+          path: target/${{ matrix.target }}/release/${{ matrix.exe }}
+          if-no-files-found: error
+
+  sign-windows:
+    needs: build
+    if: vars.SIGNPATH_ORGANIZATION_ID != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      matrix:
+        target: [x86_64-pc-windows-msvc, aarch64-pc-windows-msvc]
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bin-${{ matrix.target }}
+          path: unsigned
+      - id: unsigned
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-${{ matrix.target }}
+          path: unsigned/pkgw.exe
+          overwrite: true
+          if-no-files-found: error
+      - uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIG_SLUG }}
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bin-${{ matrix.target }}
+          path: signed/pkgw.exe
+          overwrite: true
+          if-no-files-found: error
+
+  wheels:
+    needs: verify
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { os: ubuntu-24.04,     target: x86_64-unknown-linux-gnu,   manylinux: "2014" }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu,  manylinux: "2014" }
+          - { os: ubuntu-24.04,     target: x86_64-unknown-linux-musl,  manylinux: musllinux_1_2 }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, manylinux: musllinux_1_2 }
+          - { os: macos-latest,     target: x86_64-apple-darwin,        manylinux: "off" }
+          - { os: macos-latest,     target: aarch64-apple-darwin,       manylinux: "off" }
+          - { os: windows-latest,   target: x86_64-pc-windows-msvc,     manylinux: "off" }
+          - { os: windows-11-arm,   target: aarch64-pc-windows-msvc,    manylinux: "off" }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
+        with:
+          working-directory: packaging/python
+          target: ${{ matrix.target }}
+          manylinux: ${{ matrix.manylinux }}
+          args: --release --locked --out dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wheel-${{ matrix.target }}
+          path: packaging/python/dist/*.whl
+          if-no-files-found: error
+
+  github-release:
+    needs: [verify, build, sign-windows, wheels]
+    # sign-windows is skipped when SignPath is not configured; still release in that case.
+    if: always() && needs.build.result == 'success' && needs.wheels.result == 'success' && needs.sign-windows.result != 'failure' && needs.sign-windows.result != 'cancelled'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "{bin,wheel}-*"
+          path: art
+      - name: Arrange assets
+        run: |
+          set -euo pipefail
+          mkdir assets
+          for d in art/bin-*; do
+            t="${d#art/bin-}"
+            for f in "$d"/*; do cp "$f" "assets/${t}-$(basename "$f")"; done
+          done
+          cp art/wheel-*/*.whl assets/
+          (cd assets && sha256sum * > SHA256SUMS)
+          cat assets/SHA256SUMS
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: assets/*
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" assets/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes --verify-tag
+
+  publish-npm:
+    needs: [verify, github-release]
+    if: always() && needs.github-release.result == 'success'
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write   # npm Trusted Publishing (OIDC) + provenance; no long-lived token
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: bin-*
+          path: art
+      - name: Stage packages
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          set -euo pipefail
+          for d in art/bin-*; do mv "$d" "art/${d#art/bin-}"; done
+          node packaging/npm/stage.js --version "$VERSION" --artifacts art --out npm-out
+      - name: Publish platform packages, then the launcher
+        run: |
+          set -euo pipefail
+          for d in npm-out/cli-*; do (cd "$d" && npm publish --provenance --access public); done
+          (cd npm-out/pkgwatch && npm publish --provenance --access public)
+
+  publish-pypi:
+    needs: [github-release]
+    if: always() && needs.github-release.result == 'success'
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write   # PyPI Trusted Publishing
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: wheel-*
+          path: dist
+          merge-multiple: true
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3

@@ -1,0 +1,2 @@
+--index-url https://user:token@pypi.corp.example/simple
+corp-internal==3.1.0

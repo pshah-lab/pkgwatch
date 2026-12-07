@@ -1,0 +1,30 @@
+# Binary-only wheel: ships the `pkgw` executable, no Python code, no build-time hooks.
+#   cd packaging/python && maturin build --release
+[build-system]
+requires = ["maturin>=1.9,<2"]
+build-backend = "maturin"
+
+[project]
+name = "pkgwatch"
+description = "Local-first package vulnerability & malware scanner for npm, pnpm, uv and pip (zero telemetry)"
+requires-python = ">=3.8"
+license = "MIT OR Apache-2.0"
+keywords = ["security", "vulnerability", "malware", "osv", "supply-chain"]
+classifiers = [
+  "Environment :: Console",
+  "Programming Language :: Rust",
+  "Topic :: Security",
+  "Operating System :: POSIX :: Linux",
+  "Operating System :: MacOS",
+  "Operating System :: Microsoft :: Windows",
+]
+dynamic = ["version", "readme"]
+
+[project.urls]
+Repository = "https://github.com/OWNER/pkgwatch"
+
+[tool.maturin]
+bindings = "bin"
+manifest-path = "../../crates/cli/Cargo.toml"
+strip = true
+locked = true

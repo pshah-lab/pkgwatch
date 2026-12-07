@@ -1,0 +1,18 @@
+[package]
+name = "pkgw-sanitize"
+description = "CWE-150 terminal-escape sanitizer and the Untrusted<T> wrapper"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

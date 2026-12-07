@@ -1,0 +1,8 @@
+[
+  { "pkg": "@pkgwatch/cli-linux-x64",    "os": "linux",  "cpu": "x64",   "target": "x86_64-unknown-linux-musl",  "exe": "pkgw" },
+  { "pkg": "@pkgwatch/cli-linux-arm64",  "os": "linux",  "cpu": "arm64", "target": "aarch64-unknown-linux-musl", "exe": "pkgw" },
+  { "pkg": "@pkgwatch/cli-darwin-x64",   "os": "darwin", "cpu": "x64",   "target": "x86_64-apple-darwin",        "exe": "pkgw" },
+  { "pkg": "@pkgwatch/cli-darwin-arm64", "os": "darwin", "cpu": "arm64", "target": "aarch64-apple-darwin",       "exe": "pkgw" },
+  { "pkg": "@pkgwatch/cli-win32-x64",    "os": "win32",  "cpu": "x64",   "target": "x86_64-pc-windows-msvc",     "exe": "pkgw.exe" },
+  { "pkg": "@pkgwatch/cli-win32-arm64",  "os": "win32",  "cpu": "arm64", "target": "aarch64-pc-windows-msvc",    "exe": "pkgw.exe" }
+]

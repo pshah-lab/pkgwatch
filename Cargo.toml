@@ -1,0 +1,60 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/OWNER/pkgwatch"
+publish = false
+
+[workspace.dependencies]
+pkgw-sanitize = { path = "crates/sanitize" }
+pkgw-versions = { path = "crates/versions" }
+pkgw-model = { path = "crates/model" }
+pkgw-discovery = { path = "crates/discovery" }
+pkgw-store = { path = "crates/store" }
+pkgw-intel = { path = "crates/intel" }
+
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+anyhow = "1"
+sha2 = "0.10"
+hex = "0.4"
+time = { version = "0.3", features = ["serde", "formatting", "parsing", "macros"] }
+pep440_rs = "0.7.3"
+nodejs-semver = "8.0.1"
+ignore = "0.4.35"
+fs-err = "3"
+toml = "0.9"
+yaml-rust2 = "0.13"
+rusqlite = { version = "0.43", features = ["bundled"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "json"] }
+tokio = { version = "1", features = ["rt", "macros", "time", "sync"] }
+flate2 = "1"
+cvss = "3"
+clap = { version = "4.6", features = ["derive"] }
+dirs = "6"
+base64 = "0.22"
+# dev
+tempfile = "3"
+proptest = "1"
+wiremock = "0.6"
+insta = { version = "1", features = ["json"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+disallowed_methods = "deny"
+dbg_macro = "deny"
+
+[profile.release]
+strip = true
+lto = true
+codegen-units = 1
+panic = "abort"
+opt-level = "z" # TODO(bench): compare against "s" on large-home traversal

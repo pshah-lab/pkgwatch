@@ -1,0 +1,1 @@
+{"name":"fixture-npm","version":"1.0.0","dependencies":{"lodash":"4.17.11","minimist":"1.2.5","@types/node":"20.11.0"},"devDependencies":{"mkdirp":"0.5.5"}}

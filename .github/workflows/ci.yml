@@ -1,0 +1,98 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  RUST_BACKTRACE: 1
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install   # reads rust-toolchain.toml (pinned version + rustfmt, clippy)
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: ./scripts/check-invariants.sh
+
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Install strace (offline-egress / no-exec test)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q strace
+      - name: Test
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then export PKGW_REQUIRE_STRACE=1; fi
+          cargo test --workspace --locked
+
+  deny:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          command: check advisories bans licenses sources
+
+  packaging:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: npm launcher round-trip (packed tarballs, offline install)
+        run: |
+          set -euo pipefail
+          cargo build --release --locked -p pkgwatch
+          w="$RUNNER_TEMP/npm"; mkdir -p "$w/art/x86_64-unknown-linux-musl"
+          cp target/release/pkgw "$w/art/x86_64-unknown-linux-musl/"
+          node packaging/npm/stage.js --version 0.0.0-ci --artifacts "$w/art" --out "$w/out" --allow-missing
+          (cd "$w/out/cli-linux-x64" && npm pack --pack-destination "$w")
+          (cd "$w/out/pkgwatch" && npm pack --pack-destination "$w")
+          mkdir "$w/proj" && cd "$w/proj" && npm init -y >/dev/null
+          npm install --offline --no-audit --no-fund "$w"/pkgwatch-cli-linux-x64-*.tgz "$w"/pkgwatch-0.0.0-ci.tgz
+          ./node_modules/.bin/pkgw --version
+          PKGW_STATE_DIR="$w/state" ./node_modules/.bin/pkgw doctor --json > /dev/null
+      - name: Python wheel builds and runs
+        run: |
+          set -euo pipefail
+          python -m pip install "maturin>=1.9,<2"
+          (cd packaging/python && maturin build --release -o "$RUNNER_TEMP/wheels")
+          python -m venv "$RUNNER_TEMP/v"
+          "$RUNNER_TEMP/v/bin/pip" install --no-index "$RUNNER_TEMP"/wheels/*.whl
+          "$RUNNER_TEMP/v/bin/pkgw" --version

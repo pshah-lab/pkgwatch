@@ -1,0 +1,17 @@
+lock-version = "1.0"
+created-by = "fixture"
+
+[[packages]]
+name = "urllib3"
+version = "1.26.4"
+index = "https://pypi.org/simple"
+
+[[packages]]
+name = "corp-internal"
+version = "3.1.0"
+index = "https://pypi.corp.example/simple"
+
+[[packages]]
+name = "localpkg"
+version = "0.1.0"
+directory = { path = "./localpkg" }
