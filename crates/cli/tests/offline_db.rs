@@ -2,6 +2,8 @@
 //! `pkgw scan --offline`. OSV records here are HAND-WRITTEN fixtures (ids use year 2099).
 #![allow(clippy::disallowed_methods)]
 
+mod common;
+
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -30,6 +32,7 @@ impl Env {
         Command::new(BIN)
             .args(args)
             .env_clear()
+            .envs(common::base_env())
             .env("HOME", self.home())
             .env("PATH", self.tmp.path().join("shim"))
             .env("PKGW_STATE_DIR", self.tmp.path().join("state"))

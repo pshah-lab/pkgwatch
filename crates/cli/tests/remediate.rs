@@ -3,6 +3,8 @@
 #![cfg(unix)]
 #![allow(clippy::disallowed_methods)]
 
+mod common;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -45,6 +47,7 @@ impl Env {
         let mut c = Command::new(BIN);
         c.args(args)
             .env_clear()
+            .envs(common::base_env())
             .env("HOME", self.home())
             .env("PATH", self.shim())
             .env("PKGW_STATE_DIR", self.state())
