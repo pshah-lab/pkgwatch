@@ -7,20 +7,19 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.89" # File::try_lock (schedule run lock)
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/OWNER/pkgwatch"
-publish = false
+repository = "https://github.com/pshah-lab/pkgwatch"
 
 [workspace.dependencies]
-pkgw-sanitize = { path = "crates/sanitize" }
-pkgw-versions = { path = "crates/versions" }
-pkgw-model = { path = "crates/model" }
-pkgw-discovery = { path = "crates/discovery" }
-pkgw-store = { path = "crates/store" }
-pkgw-intel = { path = "crates/intel" }
-pkgw-policy = { path = "crates/policy" }
-pkgw-snapshot = { path = "crates/snapshot" }
-pkgw-remediate = { path = "crates/remediate" }
-pkgw-tui = { path = "crates/tui" }
+pkgw-sanitize = { path = "crates/sanitize", version = "0.1.0" }
+pkgw-versions = { path = "crates/versions", version = "0.1.0" }
+pkgw-model = { path = "crates/model", version = "0.1.0" }
+pkgw-discovery = { path = "crates/discovery", version = "0.1.0" }
+pkgw-store = { path = "crates/store", version = "0.1.0" }
+pkgw-intel = { path = "crates/intel", version = "0.1.0" }
+pkgw-policy = { path = "crates/policy", version = "0.1.0" }
+pkgw-snapshot = { path = "crates/snapshot", version = "0.1.0" }
+pkgw-remediate = { path = "crates/remediate", version = "0.1.0" }
+pkgw-tui = { path = "crates/tui", version = "0.1.0" }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

@@ -1596,6 +1596,33 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
+name = "pkgw"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "dirs",
+ "pkgw-discovery",
+ "pkgw-intel",
+ "pkgw-model",
+ "pkgw-policy",
+ "pkgw-remediate",
+ "pkgw-sanitize",
+ "pkgw-snapshot",
+ "pkgw-store",
+ "pkgw-tui",
+ "pkgw-versions",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "time",
+ "tokio",
+ "wiremock",
+ "zip",
+]
+
+[[package]]
 name = "pkgw-discovery"
 version = "0.1.0"
 dependencies = [
@@ -1742,33 +1769,6 @@ dependencies = [
  "proptest",
  "serde",
  "thiserror",
-]
-
-[[package]]
-name = "pkgwatch"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "clap",
- "dirs",
- "pkgw-discovery",
- "pkgw-intel",
- "pkgw-model",
- "pkgw-policy",
- "pkgw-remediate",
- "pkgw-sanitize",
- "pkgw-snapshot",
- "pkgw-store",
- "pkgw-tui",
- "pkgw-versions",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror",
- "time",
- "tokio",
- "wiremock",
- "zip",
 ]
 
 [[package]]

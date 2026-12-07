@@ -1,11 +1,11 @@
 [package]
-name = "pkgwatch"
+name = "pkgw"
 description = "Local-first package vulnerability & malware scanner for npm, pnpm, uv and pip (zero telemetry)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-publish.workspace = true
+repository.workspace = true
 readme = "../../README.md"
 
 [[bin]]

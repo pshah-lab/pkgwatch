@@ -72,7 +72,7 @@ jobs:
         run: sudo apt-get update -q && sudo apt-get install -y -q musl-tools
       - name: Build from a clean target dir (no cache for release artifacts)
         shell: bash
-        run: cargo build --release --locked -p pkgwatch --target ${{ matrix.target }}
+        run: cargo build --release --locked -p pkgw --target ${{ matrix.target }}
       - name: Smoke test (native targets only)
         if: matrix.target != 'x86_64-apple-darwin'
         shell: bash

@@ -745,6 +745,7 @@ code. The source of truth is the code plus `scripts/check-invariants.sh`. Where 
 ### 7.5 Still open
 
 - **D1 (name).** `pkgwatch` is taken on crates.io by an unrelated project (an AUR PKGBUILD scanner, first published
-  2026-06-13). `pkgw` and every `pkgw-*` library name were free on 2026-12-08. The workspace is still
-  `publish = false`, and `repository` is a placeholder.
+  2026-06-13). Resolved on 2026-12-08: the CLI crate is `pkgw` (the libraries were already `pkgw-*`). The project,
+  binary, state directory and JSON `tool` field stay `pkgwatch`/`pkgw`. `cargo publish --workspace --dry-run`
+  passes. Nothing has been published yet. The npm and PyPI wrapper names (`packaging/`) haven't been checked.
 - **D15 (unverified facts V1–V7)** stays behind version-gated tables until each one is checked against a primary source.
