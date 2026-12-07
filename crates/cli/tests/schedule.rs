@@ -216,36 +216,55 @@ fn install_status_uninstall_roundtrip_every_platform() {
     }
 }
 
+/// A generated scheduler file as text: Task Scheduler XML is UTF-16LE with a BOM, the rest UTF-8.
+fn read_unit(p: &std::path::Path) -> String {
+    let bytes = std::fs::read(p).unwrap();
+    if bytes.starts_with(&[0xFF, 0xFE]) {
+        let u: Vec<u16> = bytes[2..]
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        String::from_utf16(&u).unwrap()
+    } else {
+        String::from_utf8(bytes).unwrap()
+    }
+}
+
 #[test]
 fn refuses_foreign_files_and_symlinks() {
+    // Each OS only generates its own scheduler format: a Windows exe path is not a valid
+    // systemd path, so on Windows this runs against the Task Scheduler file instead.
+    let (platform, foreign_name) = if cfg!(windows) {
+        ("windows", "pkgwatch-monitor.xml")
+    } else {
+        ("systemd", "pkgwatch-monitor.service")
+    };
     let e = Env::new();
     std::fs::create_dir_all(e.sched()).unwrap();
-    let svc = e.sched().join("pkgwatch-monitor.service");
+    let svc = e.sched().join(foreign_name);
     std::fs::write(&svc, "[Unit]\nDescription=someone else's\n").unwrap();
-    let o = e.run(&["schedule", "install", "--platform", "systemd"]);
+    let o = e.run(&["schedule", "install", "--platform", platform]);
     assert_eq!(o.status.code(), Some(2));
     assert!(stderr(&o).contains("not written by pkgw"), "{}", stderr(&o));
-    assert!(
-        !e.sched().join("pkgwatch-monitor.timer").exists(),
-        "nothing is written when any target is refused"
-    );
+    if !cfg!(windows) {
+        assert!(
+            !e.sched().join("pkgwatch-monitor.timer").exists(),
+            "nothing is written when any target is refused"
+        );
+    }
     assert_eq!(
         std::fs::read_to_string(&svc).unwrap(),
         "[Unit]\nDescription=someone else's\n"
     );
     // uninstall leaves the foreign file alone (exit 2)
-    let o = e.run(&["--json", "schedule", "uninstall", "--platform", "systemd"]);
+    let o = e.run(&["--json", "schedule", "uninstall", "--platform", platform]);
     assert_eq!(o.status.code(), Some(2));
-    assert_eq!(json_of(&o)["data"]["kept"][0], "pkgwatch-monitor.service");
+    assert_eq!(json_of(&o)["data"]["kept"][0], foreign_name);
     assert!(svc.exists());
     // --force overwrites a regular foreign file
-    let o = e.run(&["schedule", "install", "--platform", "systemd", "--force"]);
+    let o = e.run(&["schedule", "install", "--platform", platform, "--force"]);
     assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
-    assert!(
-        std::fs::read_to_string(&svc)
-            .unwrap()
-            .contains("pkgwatch-managed")
-    );
+    assert!(read_unit(&svc).contains("pkgwatch-managed"));
 
     #[cfg(unix)]
     {
@@ -360,6 +379,8 @@ fn print_writes_nothing_and_needs_no_dir() {
 
 #[test]
 fn hostile_state_dir_is_refused() {
+    // The native format only: a Windows exe path is refused for systemd before the state dir.
+    let platform = if cfg!(windows) { "windows" } else { "systemd" };
     let e = Env::new();
     for bad in [
         "/tmp/a\nExecStartPre=/bin/sh",
@@ -367,7 +388,7 @@ fn hostile_state_dir_is_refused() {
         "relative/state",
     ] {
         let o = e
-            .cmd(&["schedule", "print", "--platform", "systemd"])
+            .cmd(&["schedule", "print", "--platform", platform])
             .env("PKGW_STATE_DIR", bad)
             .output()
             .unwrap();
