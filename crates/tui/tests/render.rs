@@ -4,6 +4,7 @@
 mod common;
 
 use common::*;
+use pkgw_model::{EnvKind, Manager};
 use pkgw_sanitize::is_dangerous;
 use pkgw_tui::app::Modal;
 use pkgw_tui::{App, Dashboard};
@@ -300,4 +301,21 @@ fn hostile_host_errors_are_sanitized_in_the_status_line() {
             .all(|c| !c.symbol().chars().any(is_dangerous))
     );
     assert!(text(&buf).contains("error: network down evil\\x1b[2K"));
+}
+
+#[test]
+fn long_environment_paths_keep_their_distinctive_tail() {
+    let mut d = dashboard(false);
+    let long = format!(
+        "/home/u/{}/client-portal-frontend",
+        "nested-directory/".repeat(8)
+    );
+    d.environments = vec![env(EnvKind::NpmProject, Manager::Npm, &long)];
+    let a = at_view(d, '2');
+    let screen = text(&render(&a, 80, 24));
+    assert!(
+        screen.contains("client-portal-frontend"),
+        "tail of a long path must stay visible:\n{screen}"
+    );
+    assert!(screen.contains('~'), "the cut is marked:\n{screen}");
 }

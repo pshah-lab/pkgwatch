@@ -46,3 +46,31 @@ pub fn trunc(t: &str, n: usize) -> String {
         o
     }
 }
+
+/// Truncate to `n` characters keeping the END (the distinctive part of a path), marking the cut
+/// with a leading `~`. Sanitizes first, like [`trunc`].
+pub fn trunc_tail(t: &str, n: usize) -> String {
+    let t = sanitize_str(t);
+    let count = t.chars().count();
+    if count <= n {
+        t.into_owned()
+    } else if n == 0 {
+        String::new()
+    } else {
+        let mut o = String::from("~");
+        o.extend(t.chars().skip(count - (n - 1)));
+        o
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trunc_tail_keeps_the_end() {
+        assert_eq!(trunc_tail("abcdef", 6), "abcdef");
+        assert_eq!(trunc_tail("abcdef", 4), "~def");
+        assert_eq!(trunc_tail("abcdef", 0), "");
+    }
+}

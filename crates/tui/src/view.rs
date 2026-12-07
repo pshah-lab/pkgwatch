@@ -16,7 +16,7 @@ use ratatui::widgets::{
 };
 
 use crate::app::{App, EnvGroup, Modal, ViewId, env_group};
-use crate::text::{line, line_st, p, s, st, trunc, u};
+use crate::text::{line, line_st, p, s, st, trunc, trunc_tail, u};
 
 pub const MIN_WIDTH: u16 = 80;
 pub const MIN_HEIGHT: u16 = 24;
@@ -417,7 +417,10 @@ fn draw_envs(f: &mut Frame, app: &App, area: Rect) {
             {
                 spans.push(st(" unowned startup hook", Style::default().fg(Color::Red)));
             }
-            spans.push(s(&format!("  {}", p(&e.path))));
+            // the path comes last and keeps its tail: that is the part that tells paths apart
+            let used: usize = spans.iter().map(|sp| sp.content.chars().count()).sum();
+            let room = (area.width as usize).saturating_sub(2 + used + 2);
+            spans.push(s(&format!("  {}", trunc_tail(&p(&e.path), room.max(8)))));
             if Some(i) == cur {
                 selected_row = Some(items.len());
             }
