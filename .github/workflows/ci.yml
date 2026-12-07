@@ -149,10 +149,10 @@ jobs:
           w="$RUNNER_TEMP/npm"; mkdir -p "$w/art/x86_64-unknown-linux-musl"
           cp target/release/pkgw "$w/art/x86_64-unknown-linux-musl/"
           node packaging/npm/stage.js --version 0.0.0-ci --artifacts "$w/art" --out "$w/out" --allow-missing
-          (cd "$w/out/cli-linux-x64" && npm pack --pack-destination "$w")
+          (cd "$w/out/pkgwatch-linux-x64" && npm pack --pack-destination "$w")
           (cd "$w/out/pkgwatch" && npm pack --pack-destination "$w")
           mkdir "$w/proj" && cd "$w/proj" && npm init -y >/dev/null
-          npm install --offline --no-audit --no-fund "$w"/pkgwatch-cli-linux-x64-*.tgz "$w"/pkgwatch-cli-0.0.0-ci.tgz
+          npm install --offline --no-audit --no-fund "$w"/pshah-lab-pkgwatch-linux-x64-*.tgz "$w"/pshah-lab-pkgwatch-0.0.0-ci.tgz
           ./node_modules/.bin/pkgw --version
           PKGW_STATE_DIR="$w/state" ./node_modules/.bin/pkgw doctor --json > /dev/null
       - name: Python wheel builds and runs

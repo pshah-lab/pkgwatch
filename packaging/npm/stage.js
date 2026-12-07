@@ -54,7 +54,7 @@ for (const p of platforms) {
     }
     fail(`missing binary ${bin}`);
   }
-  const dir = path.join(out, p.pkg.replace("@pkgwatch/", ""));
+  const dir = path.join(out, p.pkg.replace("@pshah-lab/", ""));
   fs.mkdirSync(path.join(dir, "bin"), { recursive: true });
   const json = tmpl.replace(/\{\{(\w+)\}\}/g, (_, k) => {
     const v = k === "version" ? version : p[k];

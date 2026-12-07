@@ -748,6 +748,6 @@ code. The source of truth is the code plus `scripts/check-invariants.sh`. Where 
   2026-06-13). Resolved on 2026-12-08: the CLI crate is `pkgw` (the libraries were already `pkgw-*`). The project,
   binary, state directory and JSON `tool` field stay `pkgwatch`/`pkgw`. `cargo publish --workspace --dry-run`
   passes. Nothing has been published yet. The PyPI wrapper stays `pkgwatch` (free on 2026-12-08). On npm, `pkgw` is
-  taken and `pkgwatch` was unpublished by a previous owner, so the launcher is `@pkgwatch/cli`. The `@pkgwatch` org
-  still has to be claimed on npmjs.com before the first release.
+  taken and `pkgwatch` was unpublished by a previous owner, and the `pkgwatch` npm org could not be created, so the
+  packages live in the `pshah-lab` org: launcher `@pshah-lab/pkgwatch`, binaries `@pshah-lab/pkgwatch-<os>-<cpu>`.
 - **D15 (unverified facts V1–V7)** stays behind version-gated tables until each one is checked against a primary source.

@@ -1,5 +1,5 @@
 {
-  "name": "@pkgwatch/cli",
+  "name": "@pshah-lab/pkgwatch",
   "version": "0.0.0-dev",
   "description": "Local-first package vulnerability & malware scanner for npm, pnpm, uv and pip (zero telemetry)",
   "license": "MIT OR Apache-2.0",
@@ -8,11 +8,11 @@
   "files": ["bin/pkgw.js", "README.md", "LICENSE-MIT", "LICENSE-APACHE"],
   "engines": { "node": ">=18" },
   "optionalDependencies": {
-    "@pkgwatch/cli-linux-x64": "0.0.0-dev",
-    "@pkgwatch/cli-linux-arm64": "0.0.0-dev",
-    "@pkgwatch/cli-darwin-x64": "0.0.0-dev",
-    "@pkgwatch/cli-darwin-arm64": "0.0.0-dev",
-    "@pkgwatch/cli-win32-x64": "0.0.0-dev",
-    "@pkgwatch/cli-win32-arm64": "0.0.0-dev"
+    "@pshah-lab/pkgwatch-linux-x64": "0.0.0-dev",
+    "@pshah-lab/pkgwatch-linux-arm64": "0.0.0-dev",
+    "@pshah-lab/pkgwatch-darwin-x64": "0.0.0-dev",
+    "@pshah-lab/pkgwatch-darwin-arm64": "0.0.0-dev",
+    "@pshah-lab/pkgwatch-win32-x64": "0.0.0-dev",
+    "@pshah-lab/pkgwatch-win32-arm64": "0.0.0-dev"
   }
 }
