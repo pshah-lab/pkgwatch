@@ -112,7 +112,8 @@ than 7 days.
 
 ## Install
 
-- **From source:** `cargo install --locked --path crates/cli` (not yet on crates.io; it will publish as `pkgw`, since `pkgwatch` is taken there)
+- **crates.io:** `cargo install --locked pkgw` (the crate is `pkgw`, since `pkgwatch` is taken there)
+- **From source:** `cargo install --locked --path crates/cli`
 - **npm:** `npm i -g @pshah-lab/pkgwatch`. A thin launcher with per-platform binary packages. No install scripts.
 - **PyPI:** `uv tool install pkgwatch` / `pipx install pkgwatch`. A binary-only wheel.
 
