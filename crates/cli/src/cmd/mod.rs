@@ -6,6 +6,7 @@ mod remctx;
 mod render;
 mod scan;
 mod sync;
+mod tui;
 
 use anyhow::Result;
 
@@ -21,6 +22,7 @@ pub fn run(cli: &Cli, out: &Out) -> Result<u8> {
         Command::Plan(a) => plan::run(a, out),
         Command::Apply(a) => apply::run_apply(a, out),
         Command::Rollback(a) => apply::run_rollback(a, out),
+        Command::Tui(a) => tui::run(a, out),
     }
 }
 

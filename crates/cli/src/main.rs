@@ -1,6 +1,7 @@
 //! `pkgw` — headless CLI. Permission Level 0 (monitor) is the default: every command is
-//! read-only except `apply --confirm <fingerprint>` (and `rollback`), which mutate only the exact
-//! plan the user confirmed. `schedule` arrives in a later phase.
+//! read-only except `apply --confirm <fingerprint>` (and `rollback`, and the same two paths behind
+//! the TUI's confirmation modals), which mutate only the exact plan the user confirmed.
+//! `schedule` arrives in a later phase.
 
 mod cmd;
 mod output;
@@ -53,6 +54,24 @@ pub enum Command {
     Apply(ApplyArgs),
     /// Restore the files of a committed snapshot.
     Rollback(RollbackArgs),
+    /// Interactive five-view terminal UI (Level 0: changes only after a typed confirmation).
+    Tui(TuiArgs),
+}
+
+#[derive(clap::Args, Debug)]
+pub struct TuiArgs {
+    /// Rescans (`r`) use zero network egress, like `pkgw scan --offline`.
+    #[arg(long)]
+    pub offline: bool,
+    /// Project roots for rescans (repeatable). Default: your home directory.
+    #[arg(long = "root", value_name = "PATH")]
+    pub roots: Vec<PathBuf>,
+    /// Rescans skip global installs.
+    #[arg(long)]
+    pub no_globals: bool,
+    /// Maximum directory depth of the rescan project walk.
+    #[arg(long, default_value_t = 16)]
+    pub max_depth: usize,
 }
 
 #[derive(clap::Args, Debug)]

@@ -32,6 +32,8 @@ use crate::plan::{ActionItem, PlanDoc, PlannedAction};
 use crate::runner::{CommandRunner, RunError};
 
 pub const ACTOR_CLI: &str = "cli";
+/// Audit actor for confirmations typed into the interactive TUI.
+pub const ACTOR_INTERACTIVE: &str = "interactive";
 
 #[derive(Debug, thiserror::Error)]
 pub enum ApplyError {

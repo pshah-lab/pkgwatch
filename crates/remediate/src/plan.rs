@@ -29,6 +29,17 @@ use crate::runner::argv;
 
 pub const PLAN_SCHEMA_VERSION: u16 = 1;
 
+/// Tier 0 (malware) response. Malware is never remediated automatically; every human surface
+/// (CLI text, JSON, TUI) shows this list instead.
+pub const INCIDENT_CHECKLIST: &[&str] = &[
+    "Do NOT start Python or Node in the affected environment (a .pth / install hook may run again).",
+    "Terminate running processes that use the environment (dev servers, notebooks, language servers).",
+    "Check persistence: macOS ~/Library/LaunchAgents, Linux `systemctl --user list-units` and ~/.config/autostart, Windows HKCU\\...\\Run keys and Scheduled Tasks, plus shell rc files.",
+    "From a DIFFERENT, clean machine: rotate SSH keys, GitHub/GitLab tokens, npm/PyPI tokens, cloud credentials and any secrets in .env files the environment could read.",
+    "Delete the environment entirely (venv / node_modules / global install) and recreate it from a reviewed lockfile; do not 'upgrade' in place.",
+    "Report it to the registry (npm: \"Report malware\" on the package page; PyPI: \"Report project as malware\" on the project's Security tab) and see https://github.com/ossf/malicious-packages for OpenSSF reports.",
+];
+
 // ───────────────────────── wire types (lossless paths/argv) ─────────────────────────
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

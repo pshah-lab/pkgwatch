@@ -27,19 +27,32 @@ struct ApplyData<'a> {
     cause: Option<String>,
 }
 
-pub fn run_apply(a: &ApplyArgs, out: &Out) -> Result<u8> {
+/// Result of the shared apply path (`pkgw apply --confirm` and the TUI's confirmation modal).
+pub(crate) struct ApplyRun {
+    pub plan: pkgw_remediate::plan::PlanDoc,
+    pub report: ApplyReport,
+    pub outcome: &'static str,
+    pub cause: Option<String>,
+    pub recovered: Vec<String>,
+    pub warnings: Vec<String>,
+    pub code: u8,
+}
+
+/// Crash recovery, confirmation resolution, gates, preflight, TOCTOU, snapshot, run, rollback on
+/// failure, audit. `actor` is recorded in the audit log.
+pub(crate) fn execute_apply(confirm: &str, dry_run: bool, actor: &str) -> Result<ApplyRun> {
     let state = paths::state_dir()?;
     let mut store = Store::open(&state).context("opening state")?;
     let recovered = recover(&mut store, &state)?;
-    let (plan, known) = load_confirmed_plan(&store, &a.confirm)?;
+    let (plan, known) = load_confirmed_plan(&store, confirm)?;
     let hooks = Ctx::new(Store::open(&state).context("opening state")?);
     let rctx = RunnerContext::from_process();
     let runner = HardenedRunner::from_process(rctx);
     let opts = ApplyOptions {
-        confirmation: &a.confirm,
+        confirmation: confirm,
         level: PermissionLevel::L1Staged,
-        dry_run: a.dry_run,
-        actor: ACTOR_CLI,
+        dry_run,
+        actor,
         now: hooks.now,
     };
     let mut warnings: Vec<String> = recovered
@@ -60,6 +73,27 @@ pub fn run_apply(a: &ApplyArgs, out: &Out) -> Result<u8> {
     if let Some(c) = &cause {
         warnings.push(format!("apply failed and every file was restored: {c}"));
     }
+    Ok(ApplyRun {
+        plan,
+        report,
+        outcome,
+        cause,
+        recovered,
+        warnings,
+        code,
+    })
+}
+
+pub fn run_apply(a: &ApplyArgs, out: &Out) -> Result<u8> {
+    let ApplyRun {
+        plan,
+        report,
+        outcome,
+        cause,
+        recovered,
+        warnings,
+        code,
+    } = execute_apply(&a.confirm, a.dry_run, ACTOR_CLI)?;
     if out.json {
         out.emit_json(
             "apply",
@@ -116,11 +150,17 @@ struct RollbackData<'a> {
     recovered_snapshots: Vec<String>,
 }
 
-pub fn run_rollback(a: &RollbackArgs, out: &Out) -> Result<u8> {
+/// Crash recovery, then restore a committed snapshot and log it. Returns (audit seq, recovered).
+pub(crate) fn execute_rollback(snapshot_id: &str, actor: &str) -> Result<(i64, Vec<String>)> {
     let state = paths::state_dir()?;
     let mut store = Store::open(&state).context("opening state")?;
     let recovered = recover(&mut store, &state)?;
-    let seq = rollback(&mut store, &state, &a.snapshot_id, ACTOR_CLI)?;
+    let seq = rollback(&mut store, &state, snapshot_id, actor)?;
+    Ok((seq, recovered))
+}
+
+pub fn run_rollback(a: &RollbackArgs, out: &Out) -> Result<u8> {
+    let (seq, recovered) = execute_rollback(&a.snapshot_id, ACTOR_CLI)?;
     if out.json {
         out.emit_json(
             "rollback",

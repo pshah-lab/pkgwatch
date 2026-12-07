@@ -35,4 +35,11 @@ hits=$(grep -rnE '"cache"' crates/*/src --include='*.rs' | grep -i 'uv' || true)
 hits=$(grep -rln '"scripts"' packaging/npm --include='*.json' --include='*.tmpl' || true)
 [ -n "$hits" ] && report "npm package declares scripts" "$hits"
 
+# 7. The TUI never runs package managers or touches the network: no runner, no NetCapability,
+#    and no async-runtime/HTTP/intel dependency (rescan goes through the CLI's scan path).
+hits=$(grep -rnE 'HardenedRunner|CommandRunner|runner::exec|NetCapability|grant_for_online_run' crates/tui/src || true)
+[ -n "$hits" ] && report "crates/tui uses the runner or the network capability" "$hits"
+hits=$(grep -nE '^\s*(tokio|reqwest|hyper|pkgw-intel)\b' crates/tui/Cargo.toml || true)
+[ -n "$hits" ] && report "tui depends on a runtime/network crate" "$hits"
+
 exit $fail

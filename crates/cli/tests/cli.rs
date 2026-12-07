@@ -362,3 +362,22 @@ fn offline_scan_opens_no_sockets_and_executes_nothing() {
     assert!(execs[0].contains("pkgw"));
     assert!(!Path::new("/tmp/pwned").exists());
 }
+
+/// `pkgw tui` needs a real terminal: with pipes it must fail fast (exit 2) without entering raw
+/// mode or writing escape sequences, and it has no JSON mode.
+#[test]
+fn tui_refuses_without_a_terminal() {
+    let e = Env::new();
+    for args in [&["tui", "--offline"][..], &["--json", "tui"][..]] {
+        let o = e
+            .cmd(args, None)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        assert_eq!(o.status.code(), Some(2), "{args:?}");
+        assert!(o.stdout.is_empty());
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert!(!err.contains('\x1b'), "{err:?}");
+        assert!(err.contains("tui"), "{err}");
+    }
+}

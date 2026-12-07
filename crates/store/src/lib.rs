@@ -640,6 +640,24 @@ impl Store {
         Ok(())
     }
 
+    /// Every snapshot, newest first.
+    pub fn list_snapshots(&self) -> Result<Vec<SnapshotRow>> {
+        let mut st = self.conn.prepare(
+            "SELECT id, plan_fingerprint, env_id, state, created_at FROM snapshots
+             ORDER BY created_at DESC, id DESC",
+        )?;
+        let rows = st.query_map([], |r| {
+            Ok(SnapshotRow {
+                id: r.get(0)?,
+                plan_fingerprint: r.get(1)?,
+                env_id: r.get(2)?,
+                state: r.get(3)?,
+                created_at: r.get(4)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn snapshot_state(&self, id: &str) -> Result<Option<String>> {
         Ok(self
             .conn
@@ -880,6 +898,18 @@ pub struct AuditRow {
     pub detail_json: String,
     pub prev_hash: Vec<u8>,
     pub hash: Vec<u8>,
+}
+
+/// One row of `snapshots`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SnapshotRow {
+    pub id: String,
+    pub plan_fingerprint: String,
+    pub env_id: String,
+    /// `prepared` | `applying` | `committed` | `rolled_back` | `failed`.
+    pub state: String,
+    /// Unix milliseconds.
+    pub created_at: i64,
 }
 
 /// One row of `snapshot_files`. `path` is native bytes (see `pkgw_model::path::path_to_bytes`).

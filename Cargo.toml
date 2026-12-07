@@ -20,6 +20,7 @@ pkgw-intel = { path = "crates/intel" }
 pkgw-policy = { path = "crates/policy" }
 pkgw-snapshot = { path = "crates/snapshot" }
 pkgw-remediate = { path = "crates/remediate" }
+pkgw-tui = { path = "crates/tui" }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -42,6 +43,8 @@ cvss = "3"
 clap = { version = "4.6", features = ["derive"] }
 dirs = "6"
 base64 = "0.22"
+# TUI (Plane 4). crossterm is used only through ratatui's re-export so the versions cannot drift.
+ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
 # dev
 tempfile = "3"
 proptest = "1"

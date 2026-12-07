@@ -137,7 +137,23 @@ struct PlanData<'a> {
     incident_checklist: Option<&'static [&'static str]>,
 }
 
-pub fn run(a: &PlanArgs, out: &Out) -> Result<u8> {
+/// The plan built by `pkgw plan` (and by the TUI's queue and staging).
+pub(crate) struct Built {
+    pub plan: PlanDoc,
+    pub executable: bool,
+    pub expires: time::OffsetDateTime,
+    pub warnings: Vec<String>,
+}
+
+/// Build the plan for the latest scan. `only_envs` keeps just those environments' actions (the
+/// TUI's staged selection); the plan is always built over *all* findings first so environment-wide
+/// rules (an environment with malware defers every action in it) still apply, and the fingerprint
+/// is recomputed over exactly the actions kept. `store_it` = save it so `apply --confirm` can find it.
+pub(crate) fn build(
+    max_tier: Tier,
+    only_envs: Option<&std::collections::BTreeSet<String>>,
+    store_it: bool,
+) -> Result<Built> {
     let state = paths::state_dir()?;
     let store = Store::open(&state).context("opening state")?;
     let Some(scan) = store.latest_finished_scan()? else {
@@ -148,11 +164,14 @@ pub fn run(a: &PlanArgs, out: &Out) -> Result<u8> {
     let mut warnings = Vec::new();
     super::feed_warnings(&store, &mut warnings)?;
     let ctx = Ctx::new(store);
-    let max_tier = Tier::from_number(a.tier).unwrap_or(Tier::T2Elevated);
-    let plan = build_plan(&findings, &envs, max_tier, &ctx, ctx.now);
+    let mut plan = build_plan(&findings, &envs, max_tier, &ctx, ctx.now);
+    if let Some(keep) = only_envs {
+        plan.actions.retain(|a| keep.contains(&a.env_id));
+        plan.fingerprint = plan.compute_fingerprint();
+    }
     let executable = !plan.actions.is_empty();
     let expires = plan.created_at() + time::Duration::minutes(PLAN_TTL_MINUTES);
-    if executable {
+    if executable && store_it {
         ctx.store.save_plan(
             plan.fingerprint.as_hex(),
             pkgw_store::time_to_ms(plan.created_at()),
@@ -160,6 +179,22 @@ pub fn run(a: &PlanArgs, out: &Out) -> Result<u8> {
             pkgw_store::time_to_ms(expires),
         )?;
     }
+    Ok(Built {
+        plan,
+        executable,
+        expires,
+        warnings,
+    })
+}
+
+pub fn run(a: &PlanArgs, out: &Out) -> Result<u8> {
+    let max_tier = Tier::from_number(a.tier).unwrap_or(Tier::T2Elevated);
+    let Built {
+        plan,
+        executable,
+        expires,
+        mut warnings,
+    } = build(max_tier, None, true)?;
     if plan.deferred.iter().any(|d| {
         matches!(
             &d.step,

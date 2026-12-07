@@ -5,14 +5,8 @@ use serde::Serialize;
 
 use crate::output::{Out, safe};
 
-pub const INCIDENT_CHECKLIST: &[&str] = &[
-    "Do NOT start Python or Node in the affected environment (a .pth / install hook may run again).",
-    "Terminate running processes that use the environment (dev servers, notebooks, language servers).",
-    "Check persistence: macOS ~/Library/LaunchAgents, Linux `systemctl --user list-units` and ~/.config/autostart, Windows HKCU\\...\\Run keys and Scheduled Tasks, plus shell rc files.",
-    "From a DIFFERENT, clean machine: rotate SSH keys, GitHub/GitLab tokens, npm/PyPI tokens, cloud credentials and any secrets in .env files the environment could read.",
-    "Delete the environment entirely (venv / node_modules / global install) and recreate it from a reviewed lockfile; do not 'upgrade' in place.",
-    "Report it: https://github.com/ossf/malicious-packages and the registry (npm: security@npmjs.com, PyPI: security@pypi.org).",
-];
+/// Shared with the TUI; defined next to the planner that blocks Tier 0.
+pub use pkgw_remediate::plan::INCIDENT_CHECKLIST;
 
 #[derive(Serialize)]
 pub struct Display {
