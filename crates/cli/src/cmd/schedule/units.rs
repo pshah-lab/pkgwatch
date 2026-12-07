@@ -7,7 +7,8 @@
 //! constant of this module or a number we computed.
 //!
 //! The scheduled command line is fixed: `<exe> schedule run --state-dir <state>`. It is a Level 0
-//! (monitor) job: `sync-db` then an online `scan`; it never plans, applies or snapshots.
+//! (monitor) job: `sync-db`, an online `scan`, then a pending proposal staged for human review; it
+//! never applies or snapshots.
 
 use serde::Serialize;
 

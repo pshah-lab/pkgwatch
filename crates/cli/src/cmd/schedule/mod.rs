@@ -365,7 +365,7 @@ fn install(t: &ScheduleTarget, every: u32, force: bool, out: &Out) -> Result<u8>
             out.line(&format!("wrote {}", f.display_path));
         }
         out.line(&format!(
-            "Schedule: {} — Level 0 monitor (sync-db, then a read-only scan).",
+            "Schedule: {} — Level 0 monitor (sync-db, a read-only scan, then a proposal staged for your review; nothing is ever applied unattended).",
             safe(&data.cadence)
         ));
         out.line("pkgw does not run the OS scheduler. To activate, run:");
@@ -513,6 +513,8 @@ struct StatusData {
     /// pkgw never queries launchd/systemd/Task Scheduler, so whether the job is loaded is unknown.
     scheduler_queried: bool,
     last_run: Option<LastRun>,
+    /// Additive (schema 1): proposals staged by scheduled runs and waiting for review.
+    pending_proposals: usize,
 }
 
 fn status(t: &ScheduleTarget, out: &Out) -> Result<u8> {
@@ -562,6 +564,7 @@ fn status(t: &ScheduleTarget, out: &Out) -> Result<u8> {
         files,
         scheduler_queried: false,
         last_run,
+        pending_proposals: store.proposals(Some("pending"))?.len(),
     };
     if out.json {
         out.emit_json("schedule-status", &data, &warnings)?;
@@ -584,6 +587,12 @@ fn status(t: &ScheduleTarget, out: &Out) -> Result<u8> {
         out.line(
             "Whether the OS scheduler has the job loaded is not checked (pkgw never queries it).",
         );
+        if data.pending_proposals > 0 {
+            out.line(&format!(
+                "{} proposal(s) waiting for review: `pkgw plan --pending`.",
+                data.pending_proposals
+            ));
+        }
         match &data.last_run {
             None => out.line("Last scheduled run: never."),
             Some(r) => {

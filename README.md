@@ -48,14 +48,30 @@ pkgw schedule install           # periodic monitor job (daily; --every <hours>, 
 pkgw schedule status            # scheduler files + last scheduled run (static; never asks the OS)
 pkgw schedule print             # show the generated launchd/systemd/Task Scheduler file, write nothing
 pkgw schedule uninstall         # remove only files pkgw wrote
+pkgw plan --pending             # proposals staged by scheduled runs, with "refresh needed" flags
+pkgw plan --refresh <id>        # re-plan a proposal now: a fresh plan and fingerprint to review
 ```
 
 ### Scheduled monitoring
 
 `pkgw schedule install` sets up a Level 0 (monitor-only) job: `pkgw schedule run` refreshes the feeds
-(`sync-db`) and then runs a read-only online `scan`. It never plans or applies anything. Each run appends an
-`audit_log` row (actor `schedule`) with its outcome and exit code, which `pkgw schedule status` shows. A lock
-file in the state directory makes an overlapping run skip itself.
+(`sync-db`), runs a read-only online `scan`, and, when there is something to fix, **stages a proposal** for
+you to review. Each run appends an `audit_log` row (actor `schedule`) with its outcome, exit code and staging
+result, which `pkgw schedule status` shows. A lock file in the state directory makes an overlapping run skip
+itself.
+
+**Human in the loop, by design.** pkgw never updates anything unattended: the old "Level 2" scoped auto-apply
+was dropped and is refused by the policy code. A proposal is built exactly like `pkgw plan` (same planner,
+same registry cooldown/provenance gates), but it is not a plan: it is never stored where `apply` looks, so its
+fingerprint can never be confirmed. It spawns nothing, writes no project files and takes no snapshots. A
+newer proposal for the same environments supersedes the older one, and at most 20 are kept. Staging is skipped
+(with the reason recorded) when the sync or the scan failed.
+
+To act on one, review `pkgw plan --pending` (or Queue (4) in `pkgw tui`). A proposal older than the 1-hour
+plan expiry, older than the latest scan, or whose lockfile/manifest changed is marked *refresh needed*.
+`pkgw plan --refresh <id>` re-plans it now (online registry metadata) and prints a fresh fingerprint; in the TUI,
+`R` does the same from the registry caches (the TUI never opens sockets). Then apply it as always, with
+`pkgw apply --confirm <fingerprint>` or the TUI's typed-fingerprint confirmation.
 
 pkgw never runs `launchctl`, `systemctl` or `schtasks`. It writes the definition file and prints the
 command(s) for you to run:

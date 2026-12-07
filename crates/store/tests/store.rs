@@ -11,7 +11,7 @@ fn migrates_fresh_db_and_reopens() {
     }
     let s = Store::open(&state).unwrap();
     assert_eq!(s.schema_version().unwrap(), SCHEMA_VERSION);
-    assert_eq!(SCHEMA_VERSION, 3);
+    assert_eq!(SCHEMA_VERSION, 4);
 }
 
 #[cfg(unix)]
@@ -113,5 +113,56 @@ fn kev_and_epss_roundtrip() {
             .execute("INSERT INTO epss VALUES ('CVE-1', 1.5, 0.1)", [])
             .is_err(),
         "probability range CHECK"
+    );
+}
+
+#[test]
+fn proposals_supersede_per_env_set_and_are_capped() {
+    let mut s = Store::open_in_memory().unwrap();
+    let scan = s.begin_scan("online", &[]).unwrap();
+    let fp = "ab".repeat(32);
+    let new = |t: i64, env_set: &'static str| NewProposal {
+        created_at: t,
+        actor: "schedule",
+        scan_id: scan,
+        env_set,
+        tier_filter: 2,
+        fingerprint: fp.as_str(),
+        plan_json: "{}",
+    };
+    let (a, sup) = s.insert_proposal(&new(1, "[\"e1\"]"), 20).unwrap();
+    assert_eq!(sup, 0);
+    let (b, _) = s.insert_proposal(&new(2, "[\"e2\"]"), 20).unwrap();
+    let (c, sup) = s.insert_proposal(&new(3, "[\"e1\"]"), 20).unwrap();
+    assert_eq!(sup, 1, "same env set: the older one is superseded");
+    let st = |id| s.proposal(id).unwrap().unwrap().status;
+    assert_eq!(st(a), "superseded");
+    assert_eq!(st(b), "pending");
+    assert_eq!(st(c), "pending");
+    let pend: Vec<i64> = s
+        .proposals(Some("pending"))
+        .unwrap()
+        .iter()
+        .map(|p| p.id)
+        .collect();
+    assert_eq!(pend, [c, b], "newest first");
+    assert!(s.mark_proposal_refreshed(b, Some(&fp)).unwrap());
+    assert!(
+        !s.mark_proposal_refreshed(b, None).unwrap(),
+        "only pending ones"
+    );
+    assert_eq!(st(b), "refreshed");
+    // the cap keeps only the newest N (any status)
+    for t in 10..40 {
+        s.insert_proposal(&new(t, "[\"e3\"]"), 20).unwrap();
+    }
+    assert_eq!(s.count("proposals").unwrap(), 20);
+    assert!(s.proposal(a).unwrap().is_none());
+    assert_eq!(s.proposals(Some("pending")).unwrap().len(), 1);
+    // CHECK constraints
+    assert!(
+        s.conn()
+            .execute("UPDATE proposals SET status = 'applied'", [])
+            .is_err()
     );
 }

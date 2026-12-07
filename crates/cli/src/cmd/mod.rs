@@ -2,6 +2,7 @@ mod apply;
 mod doctor;
 mod findings;
 mod plan;
+mod proposals;
 mod regfetch;
 mod remctx;
 mod render;

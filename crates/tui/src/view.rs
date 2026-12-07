@@ -131,7 +131,9 @@ fn hints_for(app: &App) -> &'static str {
         ViewId::Overview => "1-5 views · r rescan · ? help · q quit",
         ViewId::Environments => "j/k move · Enter show findings · r rescan · ? help · q quit",
         ViewId::RedFlags => "j/k move · / filter · t tier · Esc clear · Enter detail · Bksp back",
-        ViewId::Queue => "j/k move · Space stage · a apply staged (confirm) · Enter detail",
+        ViewId::Queue => {
+            "j/k move · Space stage · a apply staged (confirm) · p next proposal · R refresh it · Enter detail"
+        }
         ViewId::History => "j/k move · u roll back snapshot (confirm) · r rescan · q quit",
     }
 }
@@ -210,6 +212,25 @@ fn draw_overview(f: &mut Frame, app: &App, area: Rect) {
                 }
             )));
         }
+    }
+    if !d.proposals.is_empty() {
+        let stale = d.proposals.iter().filter(|p| p.refresh_needed).count();
+        l.push(Line::from(vec![
+            st("Proposals: ", bold()),
+            st(
+                &format!(
+                    "{} proposal(s) waiting{}",
+                    d.proposals.len(),
+                    if stale > 0 {
+                        format!(" ({stale} refresh needed)")
+                    } else {
+                        String::new()
+                    }
+                ),
+                Style::default().fg(Color::Yellow),
+            ),
+            s(" · review in Queue (4): R re-plans, then confirm the fingerprint"),
+        ]));
     }
     l.push(line(""));
     l.push(line_st("Findings by tier", bold()));
@@ -913,17 +934,68 @@ fn action_detail(a: &PlannedAction) -> Vec<Line<'static>> {
     l
 }
 
+/// The pending proposals staged by scheduled runs (never applicable as-is).
+fn proposal_lines(app: &App) -> Vec<Line<'static>> {
+    let ps = &app.data.proposals;
+    if ps.is_empty() {
+        return vec![];
+    }
+    let mut l = vec![line_st(
+        &format!(
+            "Proposals waiting for review ({}): p select · R re-plan now (fresh fingerprint), then confirm",
+            ps.len()
+        ),
+        bold(),
+    )];
+    for (i, p) in ps.iter().enumerate() {
+        let tiers: Vec<String> = p.tiers.iter().map(|t| format!("T{t}")).collect();
+        let mark = if i == app.proposal_cursor { "> " } else { "  " };
+        let mut spans = vec![
+            st(mark, bold()),
+            s(&format!(
+                "#{} staged {} · {} action(s), {} fix(es) [{}] · {} deferred · {} blocked",
+                p.id,
+                ago(p.created_at),
+                p.actions,
+                p.items,
+                tiers.join(" "),
+                p.deferred,
+                p.blocked
+            )),
+        ];
+        if p.refresh_needed {
+            spans.push(st(
+                &format!("  refresh needed: {}", p.stale_reasons.join("; ")),
+                Style::default().fg(Color::Yellow),
+            ));
+        }
+        l.push(Line::from(spans));
+        if i == app.proposal_cursor {
+            l.push(line_st(
+                &format!(
+                    "    online refresh (registry metadata): {}",
+                    p.refresh_command
+                ),
+                dim(),
+            ));
+        }
+    }
+    l.push(line(""));
+    l
+}
+
 fn draw_queue(f: &mut Frame, app: &App, area: Rect) {
     let Some(plan) = app.data.queue.as_ref() else {
+        let mut l = proposal_lines(app);
+        l.push(line("No remediation plan: run a scan first (r)."));
+        l.push(line_st(
+            "Level 0: the queue only previews fixes; applying needs a typed fingerprint.",
+            dim(),
+        ));
         f.render_widget(
-            Paragraph::new(vec![
-                line("No remediation plan: run a scan first (r)."),
-                line_st(
-                    "Level 0: the queue only previews fixes; applying needs a typed fingerprint.",
-                    dim(),
-                ),
-            ])
-            .block(block(ViewId::Queue.title())),
+            Paragraph::new(l)
+                .block(block(ViewId::Queue.title()))
+                .wrap(Wrap { trim: false }),
             area,
         );
         return;
@@ -990,7 +1062,8 @@ fn draw_queue(f: &mut Frame, app: &App, area: Rect) {
     let mut state = ListState::default().with_selected((n_actions > 0).then_some(cur));
     f.render_stateful_widget(list, top, &mut state);
 
-    let mut l = plan.actions.get(cur).map(action_detail).unwrap_or_default();
+    let mut l = proposal_lines(app);
+    l.extend(plan.actions.get(cur).map(action_detail).unwrap_or_default());
     if !plan.deferred.is_empty() {
         l.push(line_st("Deferred (not applicable now):", bold()));
         for d in &plan.deferred {
@@ -1147,6 +1220,10 @@ fn draw_help(f: &mut Frame, area: Rect) {
         ("Backspace", "back (close detail, clear env filter)"),
         ("Space", "Queue: stage / unstage the selected fix"),
         ("a / A", "Queue: confirm and apply the staged fixes"),
+        (
+            "p / R",
+            "Queue: next proposal / re-plan it now, then confirm",
+        ),
         ("u", "History: roll back the selected snapshot (confirm)"),
         ("/ t Esc", "Red Flags: search, cycle tier filter, clear"),
         ("r", "rescan (same offline/online rule as pkgw scan)"),

@@ -163,6 +163,9 @@ struct PlanData<'a> {
     incident_checklist: Option<&'static [&'static str]>,
     /// Additive (schema 1): how registry metadata was obtained for this plan.
     registry: RegistryOut,
+    /// Additive (schema 1): the staged proposal this plan refreshes (`plan --refresh <id>`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    refreshed_from: Option<i64>,
 }
 
 #[derive(Serialize)]
@@ -376,9 +379,13 @@ pub(crate) fn gate_out(
     }
 }
 
-/// The plan built by `pkgw plan` (and by the TUI's queue and staging).
+/// The plan built by `pkgw plan` (and by the TUI's queue and staging, and by the scheduled run's
+/// proposal staging, which passes `store_it = false` so it can never be confirmed).
 pub(crate) struct Built {
     pub plan: PlanDoc,
+    /// The finished scan the plan was built from.
+    pub scan_id: i64,
+    pub plan_tier: Tier,
     pub executable: bool,
     pub expires: time::OffsetDateTime,
     pub warnings: Vec<String>,
@@ -454,6 +461,8 @@ pub(crate) fn build(
     }
     Ok(Built {
         plan,
+        scan_id: scan.id,
+        plan_tier: max_tier,
         executable,
         expires,
         warnings,
@@ -463,6 +472,9 @@ pub(crate) fn build(
 }
 
 pub fn run(a: &PlanArgs, out: &Out) -> Result<u8> {
+    if a.pending {
+        return super::proposals::run_pending(out);
+    }
     let max_tier = Tier::from_number(a.tier).unwrap_or(Tier::T2Elevated);
     let mode = if a.no_registry {
         RegistryMode::Disabled
@@ -471,6 +483,15 @@ pub fn run(a: &PlanArgs, out: &Out) -> Result<u8> {
     } else {
         RegistryMode::Online
     };
+    let built = match a.refresh {
+        // A human re-plans a staged proposal now: same environments and tier, fresh fingerprint.
+        Some(id) => super::proposals::refresh(id, mode, pkgw_remediate::ACTOR_CLI)?,
+        None => build(max_tier, None, true, mode)?,
+    };
+    let tier_filter = match a.refresh {
+        Some(_) => built.plan_tier.number(),
+        None => a.tier,
+    };
     let Built {
         plan,
         executable,
@@ -478,7 +499,8 @@ pub fn run(a: &PlanArgs, out: &Out) -> Result<u8> {
         mut warnings,
         ctx,
         stats,
-    } = build(max_tier, None, true, mode)?;
+        ..
+    } = built;
     match mode {
         RegistryMode::Disabled => warnings.push(
             "--no-registry: release ages and provenance are unknown, so every cooldown waits (fail closed)."
@@ -514,9 +536,22 @@ pub fn run(a: &PlanArgs, out: &Out) -> Result<u8> {
     };
     if out.json {
         emit_json(
-            out, &plan, a.tier, executable, expires, &warnings, &ctx, reg,
+            out,
+            &plan,
+            tier_filter,
+            executable,
+            expires,
+            &warnings,
+            &ctx,
+            reg,
+            a.refresh,
         )?;
     } else {
+        if let Some(id) = a.refresh {
+            out.line(&format!(
+                "Refreshed proposal #{id}: re-planned now with a fresh fingerprint."
+            ));
+        }
         print_human(out, &plan, executable, &warnings, &ctx);
     }
     Ok(exit::OK)
@@ -532,6 +567,7 @@ fn emit_json(
     warnings: &[String],
     ctx: &Ctx,
     registry: RegistryOut,
+    refreshed_from: Option<i64>,
 ) -> Result<()> {
     let data = PlanData {
         fingerprint: executable.then(|| plan.fingerprint.as_hex()),
@@ -569,6 +605,7 @@ fn emit_json(
             .collect(),
         incident_checklist: (!plan.blocked.is_empty()).then_some(INCIDENT_CHECKLIST),
         registry,
+        refreshed_from,
     };
     out.emit_json("plan", data, warnings)
 }

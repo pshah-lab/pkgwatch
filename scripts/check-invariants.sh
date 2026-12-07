@@ -14,7 +14,8 @@ hits=$(grep -rnE '(process::Command|Command::new|disallowed_methods)' crates --i
 
 # 2. Network capability: minted only by the CLI's online paths (plus its definition and tests).
 #    scan.rs (OSV), sync.rs (KEV/EPSS) and plan.rs (registry metadata, D13: the online branch of
-#    `pkgw plan`, skipped by --offline and --no-registry). Nothing else, including the TUI and
+#    `pkgw plan`, skipped by --offline and --no-registry; the scheduled run's staging and
+#    `plan --refresh` reach it only through plan::build). Nothing else, including the TUI and
 #    apply, which read only the caches.
 hits=$(grep -rn 'grant_for_online_run' crates --include='*.rs' \
         | grep -vE '^crates/[^/]+/tests/' \
@@ -60,13 +61,39 @@ hits=$(grep -rnE 'HardenedRunner|CommandRunner|runner::exec|NetCapability|grant_
 hits=$(grep -nE '^\s*(tokio|reqwest|hyper|pkgw-intel)\b' crates/tui/Cargo.toml || true)
 [ -n "$hits" ] && report "tui depends on a runtime/network crate" "$hits"
 
-# 8. Scheduler integration (Phase 3b) is Level 0: it mints no network capability (the scheduled
-#    run reuses the sync-db and scan paths), and it never plans, applies, snapshots or uses the
-#    runner. Only install/uninstall may use the snapshot crate's no-follow file primitives;
-#    the scheduled job itself (run.rs) may not touch pkgw_snapshot at all.
-hits=$(grep -rnE 'grant_for_online_run|Http::new|NetCapability|pkgw_remediate|MutationGrant|issue_grant|plan::|apply::|Snapshotter|HardenedRunner' crates/cli/src/cmd/schedule || true)
-[ -n "$hits" ] && report "schedule code reaches beyond Level 0 monitoring" "$hits"
+# 8. Scheduler integration (Phase 3b/3c) is Level 0 plus proposal staging. It mints no network
+#    capability (the scheduled run reuses the sync-db and scan paths, and the plan builder's one
+#    registry grant in plan.rs), and it never applies, snapshots, issues grants or uses the runner.
+#    Only install/uninstall may use the snapshot crate's no-follow file primitives; the scheduled
+#    job itself (run.rs) may not touch pkgw_snapshot at all.
+hits=$(grep -rnE 'grant_for_online_run|Http::new|NetCapability|pkgw_remediate|MutationGrant|issue_grant|PermissionLevel|L1Staged|L2ScopedAuto|plan::|apply::|execute_apply|execute_rollback|Snapshotter|HardenedRunner|CommandRunner|runner::' crates/cli/src/cmd/schedule || true)
+[ -n "$hits" ] && report "schedule code reaches beyond Level 0 monitoring + staging" "$hits"
 hits=$(grep -nE 'pkgw_snapshot' crates/cli/src/cmd/schedule/run.rs || true)
 [ -n "$hits" ] && report "schedule run uses the snapshot crate" "$hits"
+# 8b. The schedule reaches the proposals module only through `proposals::stage` (never refresh,
+#     which stores a confirmable plan; that is a human's action).
+hits=$(grep -rnoE 'proposals::[A-Za-z_{]+' crates/cli/src/cmd/schedule | grep -vE 'proposals::(stage|\{self)$' || true)
+[ -n "$hits" ] && report "schedule code uses proposals beyond stage" "$hits"
+hits=$(grep -rnE '\brefresh\(' crates/cli/src/cmd/schedule || true)
+[ -n "$hits" ] && report "schedule code refreshes a proposal" "$hits"
+# 8c. The read-only plan builder (plan.rs) and the staging module (proposals.rs) never reach
+#     apply, rollback, the runner, snapshots or grants.
+hits=$(grep -nE 'execute_apply|execute_rollback|issue_grant|MutationGrant|PermissionLevel|Snapshotter|HardenedRunner|CommandRunner|runner::exec|pkgw_snapshot|apply::' crates/cli/src/cmd/plan.rs crates/cli/src/cmd/proposals.rs || true)
+[ -n "$hits" ] && report "plan builder / staging reaches apply, runner, snapshot or grants" "$hits"
+# 8d. Staging builds exactly one plan, unstored (store_it = false), so it can never be confirmed.
+n=$(grep -c 'plan::build(STAGE_TIER, None, false, RegistryMode::Online)' crates/cli/src/cmd/proposals.rs || true)
+[ "$n" != "1" ] && report "proposals::stage must build its plan unstored exactly once (found $n)" "$(grep -n 'plan::build' crates/cli/src/cmd/proposals.rs || true)"
+
+# 9. Level 2 (unattended auto-apply) is locked off by design (human in the loop). Nothing outside
+#    the policy module that defines it and the policy tests names `L2ScopedAuto`; issue_grant
+#    refuses it; no CLI flag can select a permission level.
+hits=$(grep -rn 'L2ScopedAuto' crates --include='*.rs' \
+        | grep -vE '^crates/policy/src/permission\.rs:' \
+        | grep -vE '^crates/policy/tests/' || true)
+[ -n "$hits" ] && report "L2ScopedAuto named outside policy (L2 is locked off)" "$hits"
+n=$(grep -c 'L2ScopedAuto { .. } => return Err(GrantDenied::Level2Disabled)' crates/policy/src/permission.rs || true)
+[ "$n" != "1" ] && report "issue_grant must refuse L2ScopedAuto" "(pattern not found in crates/policy/src/permission.rs)"
+hits=$(grep -nE 'pub (level|permission[a-z_]*|auto[a-z_]*): ' crates/cli/src/main.rs || true)
+[ -n "$hits" ] && report "a CLI flag could select a permission level / auto-apply" "$hits"
 
 exit $fail

@@ -390,3 +390,89 @@ fn reload_drops_staging_for_vanished_actions() {
     assert!(a.staged.is_empty());
     assert_eq!(a.cursor(ViewId::Queue), 0);
 }
+
+fn proposal(id: i64, stale: bool) -> pkgw_tui::ProposalInfo {
+    pkgw_tui::ProposalInfo {
+        id,
+        created_at: 1_700_000_000_000,
+        actions: 1,
+        items: 2,
+        tiers: vec![1, 2],
+        deferred: 0,
+        blocked: 0,
+        refresh_needed: stale,
+        stale_reasons: if stale {
+            vec!["older than the plan expiry".into()]
+        } else {
+            vec![]
+        },
+        refresh_command: format!("pkgw plan --refresh {id}"),
+    }
+}
+
+#[test]
+fn proposals_refresh_then_need_a_typed_fingerprint() {
+    let mut d = dashboard(false);
+    d.proposals = vec![proposal(5, true), proposal(3, false)];
+    let mut a = App::new(d.clone());
+    // R does nothing outside the Queue view, and never applies
+    assert!(a.handle_key(ch('R')).is_empty());
+    a.handle_key(ch('4'));
+    assert_eq!(a.handle_key(ch('R')), vec![Effect::RefreshProposal(5)]);
+    assert!(a.status.contains("pkgw plan --refresh 5"), "{}", a.status);
+    a.handle_key(ch('p'));
+    assert_eq!(a.handle_key(ch('R')), vec![Effect::RefreshProposal(3)]);
+    a.handle_key(ch('p'));
+    assert_eq!(a.proposal_cursor, 0, "p wraps");
+
+    // perform: the host re-plans; the result opens the confirmation modal, nothing is applied
+    let mut host = FakeHost {
+        dash: d,
+        staged: a.data.queue.clone(),
+        ..Default::default()
+    };
+    for e in a.handle_key(ch('R')) {
+        perform(&mut host, &mut a, e);
+    }
+    assert_eq!(host.calls[0], "refresh 5");
+    assert!(host.calls.iter().all(|c| !c.starts_with("apply")));
+    assert!(matches!(a.modal, Some(Modal::ConfirmApply(_))));
+    let fp = host
+        .staged
+        .as_ref()
+        .unwrap()
+        .fingerprint
+        .as_hex()
+        .to_owned();
+    type_str(&mut a, &fp[..16]);
+    for e in a.handle_key(key(KeyCode::Enter)) {
+        perform(&mut host, &mut a, e);
+    }
+    assert!(
+        host.calls
+            .contains(&format!("apply {} dry=false", &fp[..16]))
+    );
+
+    // no proposals: R and p only explain
+    let mut a = app();
+    a.handle_key(ch('4'));
+    assert!(a.handle_key(ch('R')).is_empty());
+    assert!(a.status.contains("No proposals"));
+    assert!(a.handle_key(ch('p')).is_empty());
+
+    // a failed refresh never opens the modal
+    let mut d = dashboard(false);
+    d.proposals = vec![proposal(5, true)];
+    let mut a = App::new(d.clone());
+    let mut host = FakeHost {
+        dash: d,
+        fail: true,
+        ..Default::default()
+    };
+    a.handle_key(ch('4'));
+    for e in a.handle_key(ch('R')) {
+        perform(&mut host, &mut a, e);
+    }
+    assert!(a.modal.is_none());
+    assert!(a.status.starts_with("error:"));
+}

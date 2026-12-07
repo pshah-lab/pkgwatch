@@ -148,6 +148,13 @@ pub struct PlanArgs {
     /// by `plan` either). Every cooldown is then unknown, so fixes wait (fail closed).
     #[arg(long)]
     pub no_registry: bool,
+    /// List the proposals staged by scheduled runs (read-only; nothing is planned or stored).
+    #[arg(long, conflicts_with_all = ["refresh", "tier", "offline", "no_registry"])]
+    pub pending: bool,
+    /// Re-plan a staged proposal now (same environments and tier), store the fresh plan and print
+    /// its new fingerprint for `pkgw apply --confirm`. A proposal itself can never be applied.
+    #[arg(long, value_name = "ID", conflicts_with = "tier")]
+    pub refresh: Option<i64>,
 }
 
 #[derive(clap::Args, Debug)]

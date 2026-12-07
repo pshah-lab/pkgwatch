@@ -373,6 +373,7 @@ pub fn dashboard(hostile: bool) -> Dashboard {
         queue: Some(plan(vec![a1, a2], vec![deferred], vec![blocked])),
         warnings: vec![h("EPSS data has never been synced")],
         offline: true,
+        proposals: vec![],
     }
 }
 
@@ -421,6 +422,13 @@ impl Host for FakeHost {
         ));
         if self.fail {
             anyhow::bail!("no scan {HOSTILE}");
+        }
+        Ok(self.staged.clone().unwrap())
+    }
+    fn refresh_proposal(&mut self, id: i64) -> anyhow::Result<PlanDoc> {
+        self.calls.push(format!("refresh {id}"));
+        if self.fail {
+            anyhow::bail!("refresh failed {HOSTILE}");
         }
         Ok(self.staged.clone().unwrap())
     }

@@ -13,3 +13,6 @@ pub mod edits;
 pub mod ladder;
 pub mod plan;
 pub mod runner;
+
+/// Audit actors, re-exported so read-only callers (planning, proposals) need not name `apply`.
+pub use apply::{ACTOR_CLI, ACTOR_INTERACTIVE};

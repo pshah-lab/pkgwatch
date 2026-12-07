@@ -12,7 +12,7 @@ use pkgw_model::Tier;
 use pkgw_remediate::apply::ACTOR_INTERACTIVE;
 use pkgw_remediate::plan::PlanDoc;
 use pkgw_store::Store;
-use pkgw_tui::{AuditEntry, Dashboard, FeedInfo, Host, ScanInfo, SnapshotInfo};
+use pkgw_tui::{AuditEntry, Dashboard, FeedInfo, Host, ProposalInfo, ScanInfo, SnapshotInfo};
 
 // The TUI never opens registry sockets: it reads the caches the last online `pkgw plan` filled.
 use super::remctx::RegistryMode;
@@ -120,6 +120,28 @@ impl Host for CliHost {
                 created_at: r.created_at,
             })
             .collect();
+        match super::proposals::pending(&store) {
+            Ok(ps) => {
+                d.proposals = ps
+                    .into_iter()
+                    .map(|p| ProposalInfo {
+                        id: p.id,
+                        created_at: pkgw_store::time_to_ms(p.created_at),
+                        actions: p.actions,
+                        items: p.items,
+                        deferred: p.deferred,
+                        blocked: p.blocked,
+                        refresh_needed: p.refresh_needed,
+                        stale_reasons: p.stale.reasons().into_iter().map(String::from).collect(),
+                        refresh_command: p.refresh_command,
+                        tiers: p.tiers,
+                    })
+                    .collect()
+            }
+            Err(e) => d
+                .warnings
+                .push(format!("could not read the staged proposals: {e:#}")),
+        }
         drop(store);
         if d.scan.is_some() {
             // Preview only (not stored, so it cannot be confirmed): same planner as `pkgw plan`.
@@ -155,6 +177,12 @@ impl Host for CliHost {
             RegistryMode::CacheOnly,
         )?
         .plan)
+    }
+
+    fn refresh_proposal(&mut self, id: i64) -> Result<PlanDoc> {
+        // Cache-only, like `stage`: the TUI never opens registry sockets. `pkgw plan --refresh`
+        // is the online refresh. Either way the result is a fresh plan to confirm, never an apply.
+        Ok(super::proposals::refresh(id, RegistryMode::CacheOnly, ACTOR_INTERACTIVE)?.plan)
     }
 
     fn apply(&mut self, confirmation: &str, dry_run: bool) -> Result<String> {

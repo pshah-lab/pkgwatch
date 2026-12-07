@@ -758,17 +758,35 @@ fn grants_require_matching_unexpired_confirmation() {
 }
 
 #[test]
-fn l2_auto_needs_scope_and_continuous_provenance() {
+fn level2_is_locked_off() {
+    // Unattended auto-update was dropped by design: L2 is refused like L0, whatever its scope.
+    let f = fingerprint(&plan());
+    let plans = [f.clone()];
     let l2 = PermissionLevel::L2ScopedAuto {
         scope: AutoScope {
             env_ids: ["env-1".to_owned()].into(),
         },
     };
     assert_eq!(l2.number(), 2);
-    assert!(l2.auto_permitted("env-1", &ProvenanceVerdict::Continuous));
+    assert!(!l2.permits_mutation());
+    let denied = issue_grant(&l2, &f, NOW, f.as_hex(), &plans, NOW).unwrap_err();
+    assert_eq!(denied, GrantDenied::Level2Disabled);
+    assert!(
+        denied.to_string().contains("disabled by design"),
+        "{denied}"
+    );
+    assert!(!l2.auto_permitted("env-1", &ProvenanceVerdict::Continuous));
     assert!(!l2.auto_permitted("env-2", &ProvenanceVerdict::Continuous));
-    assert!(!l2.auto_permitted("env-1", &ProvenanceVerdict::NoBaseline));
     assert!(!PermissionLevel::L1Staged.auto_permitted("env-1", &ProvenanceVerdict::Continuous));
+    // an old serialized L2 value still decodes, and is still refused
+    let v: PermissionLevel = serde_json::from_value(serde_json::json!({
+        "level": "l2_scoped_auto", "scope": {"env_ids": ["env-1"]}
+    }))
+    .unwrap();
+    assert_eq!(
+        issue_grant(&v, &f, NOW, f.as_hex(), &plans, NOW),
+        Err(GrantDenied::Level2Disabled)
+    );
 }
 
 #[test]

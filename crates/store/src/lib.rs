@@ -17,6 +17,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0001_init.sql"),
     include_str!("../migrations/0002_snapshots.sql"),
     include_str!("../migrations/0003_registry.sql"),
+    include_str!("../migrations/0004_proposals.sql"),
 ];
 /// Schema version this build migrates to.
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
@@ -1148,6 +1149,82 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    // ───────── proposals staged by the scheduled run (Phase 3c) ─────────
+
+    /// Store a new `pending` proposal. In one transaction: every older `pending` proposal for the
+    /// same `env_set` becomes `superseded` (kept, not deleted), then only the newest `keep_max`
+    /// proposals of any status are kept (the audit log keeps its own record of each one).
+    /// Returns `(id, superseded)`. Proposals are never read by `apply` (see 0004_proposals.sql).
+    pub fn insert_proposal(
+        &mut self,
+        p: &NewProposal<'_>,
+        keep_max: usize,
+    ) -> Result<(i64, usize)> {
+        let tx = self.conn.transaction()?;
+        let superseded = tx.execute(
+            "UPDATE proposals SET status = 'superseded', status_at = ?1
+             WHERE status = 'pending' AND env_set = ?2",
+            params![p.created_at, p.env_set],
+        )?;
+        tx.execute(
+            "INSERT INTO proposals(created_at, actor, scan_id, env_set, tier_filter, fingerprint,
+                                   plan_json, status)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,'pending')",
+            params![
+                p.created_at,
+                p.actor,
+                p.scan_id,
+                p.env_set,
+                p.tier_filter,
+                p.fingerprint,
+                p.plan_json
+            ],
+        )?;
+        let id = tx.last_insert_rowid();
+        tx.execute(
+            "DELETE FROM proposals WHERE id NOT IN
+               (SELECT id FROM proposals ORDER BY created_at DESC, id DESC LIMIT ?1)",
+            [keep_max as i64],
+        )?;
+        tx.commit()?;
+        Ok((id, superseded))
+    }
+
+    /// Proposals, newest first; `status = None` lists every status.
+    pub fn proposals(&self, status: Option<&str>) -> Result<Vec<ProposalRow>> {
+        let mut st = self.conn.prepare(
+            "SELECT id, created_at, actor, scan_id, env_set, tier_filter, fingerprint, plan_json,
+                    status, status_at, refreshed_fingerprint
+             FROM proposals WHERE ?1 IS NULL OR status = ?1 ORDER BY created_at DESC, id DESC",
+        )?;
+        let rows = st.query_map([status], proposal_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn proposal(&self, id: i64) -> Result<Option<ProposalRow>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT id, created_at, actor, scan_id, env_set, tier_filter, fingerprint, plan_json,
+                        status, status_at, refreshed_fingerprint
+                 FROM proposals WHERE id = ?1",
+                [id],
+                proposal_row,
+            )
+            .optional()?)
+    }
+
+    /// Mark a `pending` proposal `refreshed` (a human re-planned it). `fingerprint`: the fresh
+    /// plan's, `None` if nothing is applicable any more. Returns false if it was not pending.
+    pub fn mark_proposal_refreshed(&self, id: i64, fingerprint: Option<&str>) -> Result<bool> {
+        let n = self.conn.execute(
+            "UPDATE proposals SET status = 'refreshed', status_at = ?1, refreshed_fingerprint = ?2
+             WHERE id = ?3 AND status = 'pending'",
+            params![now_ms(), fingerprint, id],
+        )?;
+        Ok(n == 1)
+    }
+
     // ───────── audit log (append-only, hash-chained) ─────────
 
     /// Append one audit row and return its `seq`.
@@ -1269,6 +1346,52 @@ pub struct BaselineRow {
     pub last_version: String,
     pub first_seen: i64,
     pub last_seen: i64,
+}
+
+/// A proposal to store with [`Store::insert_proposal`].
+#[derive(Debug, Clone)]
+pub struct NewProposal<'a> {
+    pub created_at: i64,
+    pub actor: &'a str,
+    pub scan_id: i64,
+    /// Canonical JSON array of the sorted env ids.
+    pub env_set: &'a str,
+    pub tier_filter: u8,
+    pub fingerprint: &'a str,
+    pub plan_json: &'a str,
+}
+
+/// One row of `proposals`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProposalRow {
+    pub id: i64,
+    pub created_at: i64,
+    pub actor: String,
+    pub scan_id: i64,
+    pub env_set: String,
+    pub tier_filter: u8,
+    pub fingerprint: String,
+    pub plan_json: String,
+    /// `pending` | `superseded` | `refreshed`.
+    pub status: String,
+    pub status_at: Option<i64>,
+    pub refreshed_fingerprint: Option<String>,
+}
+
+fn proposal_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ProposalRow> {
+    Ok(ProposalRow {
+        id: r.get(0)?,
+        created_at: r.get(1)?,
+        actor: r.get(2)?,
+        scan_id: r.get(3)?,
+        env_set: r.get(4)?,
+        tier_filter: r.get(5)?,
+        fingerprint: r.get(6)?,
+        plan_json: r.get(7)?,
+        status: r.get(8)?,
+        status_at: r.get(9)?,
+        refreshed_fingerprint: r.get(10)?,
+    })
 }
 
 /// One row of `audit_log`.

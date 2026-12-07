@@ -65,6 +65,8 @@ pub enum Effect {
     Rescan,
     /// Build and store a plan restricted to these environments' actions, then confirm it.
     Stage(BTreeSet<String>),
+    /// Re-plan a pending proposal now (fresh fingerprint), then confirm it.
+    RefreshProposal(i64),
     Apply {
         confirmation: String,
         dry_run: bool,
@@ -133,6 +135,8 @@ pub struct App {
     pub detail: bool,
     pub status: String,
     pub quit: bool,
+    /// Queue view: the selected pending proposal (index into `data.proposals`).
+    pub proposal_cursor: usize,
     cursors: [usize; 5],
 }
 
@@ -150,6 +154,7 @@ impl App {
             detail: false,
             status: LEVEL0_NOTICE.into(),
             quit: false,
+            proposal_cursor: 0,
             cursors: [0; 5],
         }
     }
@@ -172,6 +177,13 @@ impl App {
         for v in ViewId::ALL {
             self.clamp(v);
         }
+        self.proposal_cursor = self
+            .proposal_cursor
+            .min(self.data.proposals.len().saturating_sub(1));
+    }
+
+    pub fn selected_proposal(&self) -> Option<&crate::data::ProposalInfo> {
+        self.data.proposals.get(self.proposal_cursor)
     }
 
     pub fn cursor(&self, v: ViewId) -> usize {
@@ -340,6 +352,27 @@ impl App {
                     return vec![Effect::Stage(self.staged.clone())];
                 }
             }
+            (ViewId::Queue, KeyCode::Char('p')) => {
+                let n = self.data.proposals.len();
+                if n == 0 {
+                    self.status = "No proposals waiting.".into();
+                } else {
+                    self.proposal_cursor = (self.proposal_cursor + 1) % n;
+                }
+            }
+            (ViewId::Queue, KeyCode::Char('R')) => match self
+                .selected_proposal()
+                .map(|p| (p.id, p.refresh_command.clone()))
+            {
+                // Never applies: re-plans now (fresh fingerprint), then the typed confirmation.
+                Some((id, cmd)) => {
+                    self.status = format!(
+                        "Refreshing proposal #{id} from the registry caches (for an online refresh run `{cmd}`)..."
+                    );
+                    return vec![Effect::RefreshProposal(id)];
+                }
+                None => self.status = "No proposals waiting.".into(),
+            },
             (ViewId::History, KeyCode::Char('u')) => {
                 match self.data.snapshots.get(self.cursor(ViewId::History)) {
                     Some(s) if s.can_roll_back() => {
@@ -514,6 +547,15 @@ pub fn perform(host: &mut dyn Host, app: &mut App, eff: Effect) {
             Ok(plan) => app.on_staged(plan),
             Err(e) => app.status = err(e),
         },
+        Effect::RefreshProposal(id) => {
+            let r = host.refresh_proposal(id);
+            // The proposal is now `refreshed`: reload first so it leaves the list, then confirm.
+            reload(host, app);
+            match r {
+                Ok(plan) => app.on_staged(plan),
+                Err(e) => app.status = err(e),
+            }
+        }
         Effect::Apply {
             confirmation,
             dry_run,

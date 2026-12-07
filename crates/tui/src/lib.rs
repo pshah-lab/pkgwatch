@@ -8,7 +8,9 @@
 //!
 //! Invariants: this crate starts no processes, opens no sockets and never mints a network
 //! capability; mutation happens only through [`Host::apply`] / [`Host::rollback`], which the app
-//! calls only after a typed fingerprint (apply) or an explicit `y` (rollback). Every string drawn
+//! calls only after a typed fingerprint (apply) or an explicit `y` (rollback). Refreshing a staged
+//! proposal ([`Host::refresh_proposal`]) only re-plans from the caches and then opens that same
+//! typed-fingerprint confirmation. Every string drawn
 //! goes through `pkgw_sanitize` (see [`text`]).
 
 pub mod app;
@@ -18,5 +20,5 @@ pub mod text;
 pub mod view;
 
 pub use app::{App, Effect, ViewId, perform};
-pub use data::{AuditEntry, Dashboard, FeedInfo, Host, ScanInfo, SnapshotInfo};
+pub use data::{AuditEntry, Dashboard, FeedInfo, Host, ProposalInfo, ScanInfo, SnapshotInfo};
 pub use term::run;

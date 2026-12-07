@@ -319,3 +319,34 @@ fn long_environment_paths_keep_their_distinctive_tail() {
     );
     assert!(screen.contains('~'), "the cut is marked:\n{screen}");
 }
+
+#[test]
+fn proposals_show_on_overview_and_queue() {
+    let mut d = dashboard(false);
+    d.proposals = vec![pkgw_tui::ProposalInfo {
+        id: 9,
+        created_at: 1_700_000_000_000,
+        actions: 1,
+        items: 1,
+        tiers: vec![2],
+        deferred: 0,
+        blocked: 0,
+        refresh_needed: true,
+        stale_reasons: vec!["a newer scan finished".into()],
+        refresh_command: "pkgw plan --refresh 9".into(),
+    }];
+    let a = App::new(d.clone());
+    let screen = text(&render(&a, 160, 40));
+    assert_has(&screen, &["1 proposal(s) waiting", "(1 refresh needed)"]);
+    let a = at_view(d, '4');
+    let screen = text(&render(&a, 160, 40));
+    assert_has(
+        &screen,
+        &[
+            "Proposals waiting for review (1)",
+            "#9 staged",
+            "refresh needed: a newer scan finished",
+            "pkgw plan --refresh 9",
+        ],
+    );
+}

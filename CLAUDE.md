@@ -42,7 +42,13 @@ The design record is `STEP0.md` in the design repository. The rules below are th
 10. **Local state is private.** The state directory is 0700 and the DB 0600. The tool refuses group- or world-writable state,
     refuses a schema newer than it supports, and `audit_log` is append-only (enforced by triggers).
 11. **Never call `uv cache`** (D14). Registry metadata calls (Phase 2) fail closed (D13).
-12. **Unverified tool facts** (pnpm v13 lockfiles, `UV_MALWARE_CHECK`, `PIP_UPLOADED_PRIOR_TO`, npm
+12. **Human in the loop: no unattended auto-update, ever.** Level 2 (`PermissionLevel::L2ScopedAuto`) is
+    locked off: `issue_grant` refuses it like Level 0 and nothing outside `crates/policy` (source and tests)
+    names it. Scheduled runs (`crates/cli/src/cmd/schedule`) only *stage* proposals through
+    `proposals::stage`, which builds an unstored plan; they never reach apply, the runner, snapshots or grants.
+    A proposal is never in `plans`, so only a fresh human-run plan (`plan`, `plan --refresh <id>`, TUI `R`)
+    plus a typed `apply --confirm <fingerprint>` can apply. Checked by `scripts/check-invariants.sh` §8–9.
+13. **Unverified tool facts** (pnpm v13 lockfiles, `UV_MALWARE_CHECK`, `PIP_UPLOADED_PRIOR_TO`, npm
     `min-release-age`, the EPSS model version) are **not** hardcoded. They go behind version-gated tables once a primary
     source confirms them (STEP0 §0).
 
@@ -62,7 +68,7 @@ Precedence: 1 > 4 > 3. Private or unparseable packages don't trigger 4.
 
 `model` (pure types) · `sanitize` · `versions` (PEP 440, node-semver, OSV ranges) · `discovery` (plane 1, sync,
 no exec) · `store` (rusqlite, migrations in `crates/store/migrations`) · `intel` (OSV/KEV/EPSS, triage, assess)
-· `cli` (bin `pkgw`; `cmd/schedule` = OS scheduler files + the scheduled run). Phase 2 adds `policy`, `snapshot`, `remediate` and `tui`.
+· `cli` (bin `pkgw`; `cmd/schedule` = OS scheduler files + the scheduled run; `cmd/proposals.rs` = staging, `plan --pending/--refresh`). Phase 2 adds `policy`, `snapshot`, `remediate` and `tui`.
 
 ## Working conventions
 
