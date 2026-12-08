@@ -112,10 +112,37 @@ than 7 days.
 
 ## Install
 
-- **crates.io:** `cargo install --locked pkgw` (the crate is `pkgw`, since `pkgwatch` is taken there)
-- **From source:** `cargo install --locked --path crates/cli`
-- **npm:** `npm i -g @pshah-lab/pkgwatch`. A thin launcher with per-platform binary packages. No install scripts.
-- **PyPI:** `uv tool install pkgwatch` / `pipx install pkgwatch`. A binary-only wheel.
+Every channel installs the same `pkgw` binary. Prebuilt binaries cover Linux (x64, arm64; glibc and musl),
+macOS (x64, Apple silicon) and Windows (x64, arm64).
+
+### npm
+
+```sh
+npm install -g @pshah-lab/pkgwatch
+pkgw --version
+```
+
+Needs Node 18 or newer. The launcher pulls in only the binary package for your platform (via
+`optionalDependencies` with `os`/`cpu`), and neither package has install scripts. Releases are published from
+GitHub Actions with npm provenance.
+
+### pip / PyPI
+
+```sh
+uv tool install pkgwatch     # or: pipx install pkgwatch
+pkgw --version
+```
+
+`pip install pkgwatch` works too, ideally inside a virtualenv. The wheel contains only the binary (no Python code)
+and supports Python 3.8+. No source distribution is published, so platforms outside the list above aren't supported.
+
+### Cargo
+
+```sh
+cargo install --locked pkgw   # the crate is `pkgw`, since `pkgwatch` is taken on crates.io
+```
+
+From a checkout: `cargo install --locked --path crates/cli`.
 
 ## Building
 
