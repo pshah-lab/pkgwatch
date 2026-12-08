@@ -86,7 +86,7 @@ jobs:
       - name: Static linkage check
         if: contains(matrix.target, 'linux-musl')
         run: |
-          file "target/${{ matrix.target }}/release/pkgw" | tee /dev/stderr | grep -qE 'static(-pie)? linked'
+          file "target/${{ matrix.target }}/release/pkgw" | tee /dev/stderr | grep -qE 'static(-pie|ally)? linked'
       - name: macOS codesign + notarize (optional)
         if: runner.os == 'macOS' && vars.APPLE_SIGNING == '1'
         env:
