@@ -102,3 +102,13 @@ fn epss_feed_parsing_gz_and_model_version() {
         "model_version is mandatory"
     );
 }
+
+/// Header and first rows copied from the live feed (epss.empiricalsecurity.com, fetched 2026-12-09), not hand-written.
+#[test]
+fn epss_real_header_format_2026_12_09() {
+    let csv = "#model_version:v2026.06.15,score_date:2026-12-09T12:00:20Z\ncve,epss,percentile\nCVE-1999-0001,0.04753,0.92205\n";
+    let d = feeds::parse_epss(csv.as_bytes()).unwrap();
+    assert_eq!(d.model_version, "v2026.06.15");
+    assert_eq!(d.score_date, "2026-12-09T12:00:20Z");
+    assert_eq!(d.rows.len(), 1);
+}
