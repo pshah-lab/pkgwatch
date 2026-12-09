@@ -93,6 +93,30 @@ fn runner(ctx: RunnerContext) -> HardenedRunner {
     }
 }
 
+/// A shim is written, then executed. If another test's `fork` lands between this thread opening the
+/// file for writing and the child's `exec` closing the inherited descriptor, `exec` of the shim fails
+/// with ETXTBSY ("Text file busy") for a few microseconds. That is a test-harness race, not a runner
+/// bug, so only the tests retry; the production runner reports the error as is.
+trait RunRetry {
+    fn run_retry(&self, spec: &CommandSpec) -> Result<RunOutput, RunError>;
+}
+
+impl RunRetry for HardenedRunner {
+    fn run_retry(&self, spec: &CommandSpec) -> Result<RunOutput, RunError> {
+        for _ in 0..50 {
+            match self.run(spec) {
+                Err(RunError::Spawn { source, .. })
+                    if source.kind() == std::io::ErrorKind::ExecutableFileBusy =>
+                {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                other => return other,
+            }
+        }
+        self.run(spec)
+    }
+}
+
 /// Variables a POSIX shell adds on its own.
 const SHELL_OWN: &[&str] = &["PWD", "OLDPWD", "SHLVL", "_"];
 
@@ -123,7 +147,7 @@ fn npm_exact_argv_and_env() {
     let sh = Shim::new();
     let npm = sh.tool("npm", "exit 0");
     let spec = npm_install_exact(&npm, &sh.cwd, "left-pad", "1.3.1");
-    runner(RunnerContext::default()).run(&spec).unwrap();
+    runner(RunnerContext::default()).run_retry(&spec).unwrap();
     assert_eq!(
         sh.args().unwrap(),
         [
@@ -145,7 +169,7 @@ fn npm_exact_argv_and_env() {
     let sh2 = Shim::new();
     let npm2 = sh2.tool("npm", "exit 0");
     runner(RunnerContext::default())
-        .run(&npm_update(&npm2, &sh2.cwd, "minimist"))
+        .run_retry(&npm_update(&npm2, &sh2.cwd, "minimist"))
         .unwrap();
     assert_eq!(
         sh2.args().unwrap(),
@@ -163,7 +187,7 @@ fn pnpm_exact_argv_and_env() {
     let sh = Shim::new();
     let pnpm = sh.tool("pnpm", "exit 0");
     runner(RunnerContext::default())
-        .run(&pnpm_add_exact(&pnpm, &sh.cwd, "@scope/pkg", "2.0.1"))
+        .run_retry(&pnpm_add_exact(&pnpm, &sh.cwd, "@scope/pkg", "2.0.1"))
         .unwrap();
     assert_eq!(
         sh.args().unwrap(),
@@ -178,7 +202,7 @@ fn pnpm_exact_argv_and_env() {
     let sh2 = Shim::new();
     let p2 = sh2.tool("pnpm", "exit 0");
     runner(RunnerContext::default())
-        .run(&pnpm_relock(&p2, &sh2.cwd))
+        .run_retry(&pnpm_relock(&p2, &sh2.cwd))
         .unwrap();
     assert_eq!(
         sh2.args().unwrap(),
@@ -191,7 +215,7 @@ fn uv_exact_argv_and_env() {
     let sh = Shim::new();
     let uv = sh.tool("uv", "exit 0");
     runner(RunnerContext::default())
-        .run(&uv_lock_upgrade(&uv, &sh.cwd, "jinja2"))
+        .run_retry(&uv_lock_upgrade(&uv, &sh.cwd, "jinja2"))
         .unwrap();
     assert_eq!(
         sh.args().unwrap(),
@@ -202,7 +226,7 @@ fn uv_exact_argv_and_env() {
     let uv2 = sh2.tool("uv", "exit 0");
     let req = sh2.cwd.join("requirements.txt");
     runner(RunnerContext::default())
-        .run(&uv_pip_install_requirements(&uv2, &sh2.cwd, &req))
+        .run_retry(&uv_pip_install_requirements(&uv2, &sh2.cwd, &req))
         .unwrap();
     assert_eq!(
         sh2.args().unwrap(),
@@ -227,7 +251,7 @@ fn pip_exact_argv_and_env() {
         ..Default::default()
     };
     runner(ctx)
-        .run(&pip_install_requirements(&py, &sh.cwd, &req, true))
+        .run_retry(&pip_install_requirements(&py, &sh.cwd, &req, true))
         .unwrap();
     assert_eq!(
         sh.args().unwrap(),
@@ -416,7 +440,7 @@ fn refusals_happen_before_anything_runs() {
             "{:?}",
             spec.args
         );
-        match runner(ctx).run(&spec) {
+        match runner(ctx).run_retry(&spec) {
             Err(RunError::Refused(r)) => assert_eq!(r, want),
             other => panic!("expected refusal {want:?}, got {other:?}"),
         }
@@ -476,7 +500,7 @@ fn timeout_kills_the_child() {
     let mut r = runner(RunnerContext::default());
     r.limits.timeout = Duration::from_millis(300);
     let t = std::time::Instant::now();
-    let e = r.run(&npm_relock(&npm, &sh.cwd)).unwrap_err();
+    let e = r.run_retry(&npm_relock(&npm, &sh.cwd)).unwrap_err();
     assert!(matches!(e, RunError::Timeout { .. }), "{e:?}");
     assert!(t.elapsed() < Duration::from_secs(10));
 }
@@ -490,7 +514,7 @@ fn output_is_bounded_and_failures_are_sanitized() {
     );
     let mut r = runner(RunnerContext::default());
     r.limits.max_output = 100;
-    let out = r.run(&npm_relock(&npm, &sh.cwd)).unwrap();
+    let out = r.run_retry(&npm_relock(&npm, &sh.cwd)).unwrap();
     assert!(out.truncated);
     assert!(out.stdout.as_logic_str().len() <= 100);
 
@@ -500,7 +524,7 @@ fn output_is_bounded_and_failures_are_sanitized() {
         "printf 'bad \\033]52;c;eA==\\007 \\033[2K\\r' >&2; exit 3",
     );
     let e = runner(RunnerContext::default())
-        .run(&npm_relock(&npm2, &sh2.cwd))
+        .run_retry(&npm_relock(&npm2, &sh2.cwd))
         .unwrap_err();
     let msg = e.to_string();
     assert!(matches!(e, RunError::Failed { code: Some(3), .. }));
