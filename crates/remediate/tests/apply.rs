@@ -14,7 +14,9 @@ use pkgw_policy::{
 use pkgw_remediate::apply::*;
 use pkgw_remediate::ladder::*;
 use pkgw_remediate::plan::*;
-use pkgw_remediate::runner::{HardenedRunner, RunLimits, RunnerContext};
+use pkgw_remediate::runner::{
+    CommandRunner, HardenedRunner, RunError, RunLimits, RunOutput, RunnerContext,
+};
 use pkgw_store::Store;
 
 const PKG: &str = "{\n  \"name\": \"app\",\n  \"dependencies\": {\n    \"mkdirp\": \"^0.5.5\",\n    \"left-pad\": \"1.0.0\"\n  }\n}\n";
@@ -226,12 +228,37 @@ impl ApplyHooks for World {
     }
 }
 
-fn runner() -> HardenedRunner {
-    HardenedRunner {
+/// Wraps the real runner for tests. The shim is written and executed right away while other tests
+/// in this process fork, so `exec` can fail briefly with ETXTBSY ("Text file busy") when a forked
+/// child still holds the shim's write descriptor. That is a harness race, not a runner bug, so only
+/// the tests retry; the production runner reports the error as is.
+struct RetryRunner(HardenedRunner);
+
+impl CommandRunner for RetryRunner {
+    fn preflight(&self, spec: &pkgw_policy::CommandSpec) -> Result<(), RunError> {
+        self.0.preflight(spec)
+    }
+    fn run(&self, spec: &pkgw_policy::CommandSpec) -> Result<RunOutput, RunError> {
+        for _ in 0..50 {
+            match self.0.run(spec) {
+                Err(RunError::Spawn { source, .. })
+                    if source.kind() == std::io::ErrorKind::ExecutableFileBusy =>
+                {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                other => return other,
+            }
+        }
+        self.0.run(spec)
+    }
+}
+
+fn runner() -> RetryRunner {
+    RetryRunner(HardenedRunner {
         ctx: RunnerContext::default(),
         limits: RunLimits::default(),
         inherit: Box::new(|k: &str| (k == "HOME").then(|| OsString::from("/nonexistent"))),
-    }
+    })
 }
 
 fn save(store: &Store, plan: &PlanDoc) {
