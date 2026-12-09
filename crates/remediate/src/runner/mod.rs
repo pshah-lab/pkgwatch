@@ -17,10 +17,10 @@
 //!   `--no-build` is their binary-only switch);
 //! * Windows `.cmd`/`.bat` shims (they need `cmd.exe`, i.e. a shell).
 //!
-//! Unverified tool facts (CLAUDE.md #12: `UV_MALWARE_CHECK`, `PIP_UPLOADED_PRIOR_TO`, npm
-//! `min-release-age`, pnpm v13) are NOT added here. They would come only from
-//! `pkgw_policy::toolflags::VERIFIED_FLAGS`, which is empty until a primary source confirms them.
-//! TODO(V2, V3, V4, V7): append verified flags from `toolflags::flags_for` once that table has rows.
+//! Version-gated tool facts (`UV_MALWARE_CHECK`, `PIP_UPLOADED_PRIOR_TO`, npm `min-release-age`,
+//! pnpm `minimumReleaseAge`) are listed in `pkgw_policy::toolflags::VERIFIED_FLAGS` but are NOT
+//! sent yet: nothing here consumes that table.
+//! TODO(V2, V3, V4, V7): decide how and when to append `toolflags::flags_for` rows to commands.
 
 pub mod argv;
 mod exec;

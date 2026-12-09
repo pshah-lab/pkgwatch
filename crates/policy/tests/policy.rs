@@ -790,7 +790,37 @@ fn level2_is_locked_off() {
 }
 
 #[test]
-fn unverified_tool_flags_are_not_hardcoded() {
-    assert!(toolflags::VERIFIED_FLAGS.is_empty());
-    assert!(toolflags::flags_for("uv", "0.9.0", Ecosystem::PyPI).is_empty());
+fn tool_flags_are_version_gated_and_sourced() {
+    // Every row names its primary source.
+    assert!(
+        toolflags::VERIFIED_FLAGS
+            .iter()
+            .all(|f| f.source.starts_with("https://"))
+    );
+    let names = |m: &str, v: &str, e| -> Vec<&'static str> {
+        toolflags::flags_for(m, v, e)
+            .iter()
+            .map(|f| f.name)
+            .collect()
+    };
+    // Below the first supporting version: nothing. At or above: the flag. Unparseable: nothing.
+    assert!(names("uv", "0.11.15", Ecosystem::PyPI).is_empty());
+    assert_eq!(
+        names("uv", "0.11.16", Ecosystem::PyPI),
+        ["UV_MALWARE_CHECK"]
+    );
+    assert!(names("pip", "25.3", Ecosystem::PyPI).is_empty());
+    assert_eq!(
+        names("pip", "26.0", Ecosystem::PyPI),
+        ["PIP_UPLOADED_PRIOR_TO"]
+    );
+    assert!(names("npm", "11.9.0", Ecosystem::Npm).is_empty());
+    assert_eq!(names("npm", "11.10.0", Ecosystem::Npm), ["min-release-age"]);
+    assert!(names("pnpm", "10.15.0", Ecosystem::Npm).is_empty());
+    assert_eq!(
+        names("pnpm", "10.16.0", Ecosystem::Npm),
+        ["minimumReleaseAge"]
+    );
+    assert!(names("npm", "not-a-version", Ecosystem::Npm).is_empty());
+    assert!(names("yarn", "99.0.0", Ecosystem::Npm).is_empty());
 }
